@@ -326,13 +326,14 @@ def supervise(
     database: subprocess.Popen[bytes] | None,
     stopping: list[bool],
     timer: subprocess.Popen[bytes] | None = None,
-    sweep: Callable[[], object] | None = None,
+    sweep: Callable[[], subprocess.Popen[bytes]] | None = None,
 ) -> int:
     """Wait for the app (or the database) to stop or for a stop signal; stop both.
 
     The demo's reset timer, when there is one, is part of the same unit: if it
     dies the container exits, rather than carrying on with data that never
-    resets. `sweep`, when given, runs every SWEEP_SECONDS meanwhile.
+    resets. `sweep`, when given, is started every SWEEP_SECONDS meanwhile, in the
+    background, so a stuck database never holds up supervision or a stop.
     """
     known = {
         app.pid,
@@ -340,6 +341,7 @@ def supervise(
         *([timer.pid] if timer else []),
     }
     next_sweep = time.monotonic() + SWEEP_SECONDS
+    sweeping: subprocess.Popen[bytes] | None = None
     while not stopping[0]:
         if (
             app.poll() is not None
@@ -347,11 +349,19 @@ def supervise(
             or (timer and timer.poll() is not None)
         ):
             break
+        if sweeping and sweeping.poll() is not None:
+            known.discard(sweeping.pid)
+            sweeping = None
         reap_orphans(known)
         if sweep and time.monotonic() >= next_sweep:
-            sweep()
+            # One at a time: a sweep still running when the next is due is let be.
+            if sweeping is None:
+                sweeping = sweep()
+                known.add(sweeping.pid)
             next_sweep = time.monotonic() + SWEEP_SECONDS
         time.sleep(0.5)
+    if sweeping:
+        stop(sweeping, signal.SIGTERM, TIMER_STOP_SECONDS)
     if timer:
         stop(timer, signal.SIGTERM, TIMER_STOP_SECONDS)
     stop(app, signal.SIGTERM, APP_STOP_SECONDS)
@@ -401,17 +411,11 @@ def main() -> int:
         for command in commands:
             run([sys.executable, *command], env=env)
 
-        def sweep() -> None:
-            # Abandoned uploads hold personal data and must not wait for a
-            # scheduler: swept at start and then hourly. A failed sweep is
-            # reported, never a reason to stop.
-            run(
-                [sys.executable, "manage.py", "expire_stale_import_batches"],
-                env=env,
-                check=False,
-            )
-
-        sweep()
+        # Abandoned uploads hold personal data and must not wait for a
+        # scheduler: swept here, then hourly by supervise(). A failed sweep is
+        # reported, never a reason not to start or to stop.
+        sweep_command = [sys.executable, "manage.py", "expire_stale_import_batches"]
+        run(sweep_command, env=env, check=False)
         app = spawn(
             [
                 "gunicorn",
@@ -433,7 +437,9 @@ def main() -> int:
         if database:
             stop(database, signal.SIGINT, POSTGRES_STOP_SECONDS)
         raise
-    return supervise(app, database, stopping, timer, sweep)
+    return supervise(
+        app, database, stopping, timer, lambda: spawn(sweep_command, env=env)
+    )
 
 
 if __name__ == "__main__":

@@ -160,15 +160,41 @@ def test_abandoned_uploads_are_swept_while_the_container_runs(
     monkeypatch.setattr(time, "sleep", lambda _: None)
     monkeypatch.setattr(serve, "SWEEP_SECONDS", 0)
     stopping = [False]
-    swept: list[bool] = []
+    swept: list[FakeProcess] = []
 
-    def sweep() -> None:
-        swept.append(True)
+    def sweep() -> FakeProcess:
+        swept.append(FakeProcess(0))
         stopping[0] = len(swept) == 2
+        return swept[-1]
 
     app, database = FakeProcess(), FakeProcess()
     assert serve.supervise(app, database, stopping, sweep=sweep) == 0  # type: ignore[arg-type]
     assert len(swept) == 2
+
+
+def test_a_stuck_sweep_is_not_doubled_and_never_holds_up_a_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stopping = [False]
+    ticks: list[None] = []
+
+    def tick(_: float) -> None:
+        ticks.append(None)
+        stopping[0] = len(ticks) == 3
+
+    monkeypatch.setattr(time, "sleep", tick)
+    monkeypatch.setattr(serve, "SWEEP_SECONDS", 0)
+    stuck = FakeProcess()
+    swept: list[FakeProcess] = []
+
+    def sweep() -> FakeProcess:
+        swept.append(stuck)
+        return stuck
+
+    app, database = FakeProcess(), FakeProcess()
+    assert serve.supervise(app, database, stopping, sweep=sweep) == 0  # type: ignore[arg-type]
+    assert swept == [stuck]
+    assert stuck.signals == [signal.SIGTERM]
 
 
 def test_the_module_runs_as_a_program() -> None:

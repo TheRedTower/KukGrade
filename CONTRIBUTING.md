@@ -18,6 +18,7 @@ For anything else you would rather not raise in public, email
   some need a decision from a school owner before anyone writes code.
 - **Never include real student data** anywhere: issues, pull requests,
   screenshots, test fixtures. Use made-up names and the `example.com` domain.
+  Secrets, credentials and production exports never belong in the repository either.
 
 ## Setting up
 
@@ -36,7 +37,8 @@ cd ../frontend && npm ci
 2. Keep the change small and focused; unrelated clean-ups belong in their own pull request.
 3. Add or update tests. Every feature needs a success case, a validation case
    and a permission case where they apply; a bug fix needs a test that fails
-   without the fix.
+   without the fix. When behaviour or scope changes, update
+   [features](docs/features.md) and the [roadmap](docs/roadmap.md) in the same change.
 4. If you change an API request or response, declare it in the backend, then
    regenerate `backend/schema.yml` and `frontend/src/api/schema.ts`. Never
    hand-write an API type in the frontend. Database changes need a migration.

@@ -51,8 +51,8 @@ tmp/
 # Local agent workspace
 .claude/
 
-# Local audit notes at the repo root, never committed (not backend/audit/)
-/audit/
+# The owner's private working records, a separate repository cloned here
+/work/
 
 # What the deploy/ Compose files keep on the host.
 deploy/data/

@@ -58,8 +58,8 @@ rules live in the backend and are exposed through the API. The frontend reflects
 what the server says is allowed (for example, a candidate carries `can_be_moved`, and an
 assessment `marks_open`), and never hard-codes or re-derives a rule. Which syllabus a
 grading covers has one resolver, `syllabus.services.effective_syllabus_requirements`: the
-cumulative requirements through the testing rank for the candidate's age band, used by both
-the syllabus screen and assessment generation.
+cumulative requirements through the testing rank for the candidate's age band, used by the
+syllabus screen, assessment generation and the PDF sheets.
 
 **Services own every state change.** Each app has a `services.py` that validates a
 change, writes it in a transaction, and records its audit event in that same
@@ -115,7 +115,7 @@ positive observations alike; the assessment's overall observation is
 `CandidateAssessment.notes`, and there is no separate praise field. Every change to a mark
 after the first carries a written reason in an append-only log
 (`AssessmentItemResultChange`); there is no reopen. After the session locks only the
-authorised Master may change a mark or add a comment, always with a reason, until that
+authorised Master may change a mark, always with a reason, or add a comment, until that
 candidate's final decision; those entries carry `after_lock`.
 
 **One lock protocol.** Concurrent grading writes lock the grading session first, then

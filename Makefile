@@ -54,7 +54,8 @@ test:
 
 check: check-backend check-frontend
 
-# Needs the local PostgreSQL (make db).
+# Needs the local PostgreSQL (make db). Each generated file is compared with its
+# copy from just before it is regenerated, so a regenerated but unstaged file passes.
 check-backend:
 	$(BACKEND) uv sync --frozen
 	$(BACKEND) req="$$(mktemp)" && uv export --frozen --no-emit-project -o "$$req" > /dev/null && uvx pip-audit@2.10.1 -r "$$req" --disable-pip --progress-spinner off; status=$$?; rm -f "$$req"; exit $$status
@@ -65,14 +66,12 @@ check-backend:
 	$(BACKEND) $(DEBUG) uv run python manage.py check
 	$(BACKEND) $(DEBUG) uv run python manage.py makemigrations --check --dry-run
 	$(BACKEND) DJANGO_SECRET_KEY="$$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" DJANGO_DEBUG=false DJANGO_ALLOWED_HOSTS=kukgrade.example.com uv run python manage.py check --deploy --fail-level WARNING
-	$(BACKEND) DJANGO_SETTINGS_MODULE=kukgrade.settings_test uv run python manage.py spectacular --file schema.yml --validate --fail-on-warn
-	git diff --exit-code -- backend/schema.yml
+	$(BACKEND) old="$$(mktemp)" && cp schema.yml "$$old" && DJANGO_SETTINGS_MODULE=kukgrade.settings_test uv run python manage.py spectacular --file schema.yml --validate --fail-on-warn && diff -u "$$old" schema.yml; s=$$?; rm -f "$$old"; exit $$s
 	$(BACKEND) uv run pytest -q -n auto
 
 check-frontend:
 	$(FRONTEND) npm ci
-	$(FRONTEND) npm run generate:types
-	git diff --exit-code -- frontend/src/api/schema.ts
+	$(FRONTEND) old="$$(mktemp)" && cp src/api/schema.ts "$$old" && npm run generate:types && diff -u "$$old" src/api/schema.ts; s=$$?; rm -f "$$old"; exit $$s
 	$(FRONTEND) npm run lint
 	$(FRONTEND) npm run format:check
 	$(FRONTEND) npm run knip

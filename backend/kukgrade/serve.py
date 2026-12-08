@@ -25,7 +25,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import FrameType
 
@@ -43,6 +43,8 @@ POSTGRES_START_SECONDS = 60
 APP_STOP_SECONDS = 40
 POSTGRES_STOP_SECONDS = 60
 TIMER_STOP_SECONDS = 5
+# How often the running container clears abandoned import uploads (personal data).
+SWEEP_SECONDS = 60 * 60
 
 
 def embedded() -> bool:
@@ -324,18 +326,20 @@ def supervise(
     database: subprocess.Popen[bytes] | None,
     stopping: list[bool],
     timer: subprocess.Popen[bytes] | None = None,
+    sweep: Callable[[], object] | None = None,
 ) -> int:
     """Wait for the app (or the database) to stop or for a stop signal; stop both.
 
     The demo's reset timer, when there is one, is part of the same unit: if it
     dies the container exits, rather than carrying on with data that never
-    resets.
+    resets. `sweep`, when given, runs every SWEEP_SECONDS meanwhile.
     """
     known = {
         app.pid,
         *([database.pid] if database else []),
         *([timer.pid] if timer else []),
     }
+    next_sweep = time.monotonic() + SWEEP_SECONDS
     while not stopping[0]:
         if (
             app.poll() is not None
@@ -344,6 +348,9 @@ def supervise(
         ):
             break
         reap_orphans(known)
+        if sweep and time.monotonic() >= next_sweep:
+            sweep()
+            next_sweep = time.monotonic() + SWEEP_SECONDS
         time.sleep(0.5)
     if timer:
         stop(timer, signal.SIGTERM, TIMER_STOP_SECONDS)
@@ -393,13 +400,18 @@ def main() -> int:
             commands.append(["manage.py", "seed_demo"])
         for command in commands:
             run([sys.executable, *command], env=env)
-        # Abandoned uploads hold personal data and must not wait for a
-        # scheduler. A failed sweep is reported, never a reason not to start.
-        run(
-            [sys.executable, "manage.py", "expire_stale_import_batches"],
-            env=env,
-            check=False,
-        )
+
+        def sweep() -> None:
+            # Abandoned uploads hold personal data and must not wait for a
+            # scheduler: swept at start and then hourly. A failed sweep is
+            # reported, never a reason to stop.
+            run(
+                [sys.executable, "manage.py", "expire_stale_import_batches"],
+                env=env,
+                check=False,
+            )
+
+        sweep()
         app = spawn(
             [
                 "gunicorn",
@@ -421,7 +433,7 @@ def main() -> int:
         if database:
             stop(database, signal.SIGINT, POSTGRES_STOP_SECONDS)
         raise
-    return supervise(app, database, stopping, timer)
+    return supervise(app, database, stopping, timer, sweep)
 
 
 if __name__ == "__main__":

@@ -209,7 +209,7 @@ def create_import_batch(
 
     Abandoned uploads hold personal data, so they do not wait for a scheduler:
     every upload expires the stale ones first (one cheap query when there are
-    none), and the container does the full sweep each time it starts. A failure
+    none), and the container does the full sweep at start and every hour. A failure
     clearing them never stops the upload.
     """
     try:

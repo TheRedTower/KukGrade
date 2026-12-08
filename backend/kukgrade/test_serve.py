@@ -154,6 +154,23 @@ def test_the_app_stopping_stops_the_database_and_passes_its_code_on(
     assert database.signals == [signal.SIGINT]
 
 
+def test_abandoned_uploads_are_swept_while_the_container_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    monkeypatch.setattr(serve, "SWEEP_SECONDS", 0)
+    stopping = [False]
+    swept: list[bool] = []
+
+    def sweep() -> None:
+        swept.append(True)
+        stopping[0] = len(swept) == 2
+
+    app, database = FakeProcess(), FakeProcess()
+    assert serve.supervise(app, database, stopping, sweep=sweep) == 0  # type: ignore[arg-type]
+    assert len(swept) == 2
+
+
 def test_the_module_runs_as_a_program() -> None:
     assert Path(serve.__file__).name == "serve.py"
     result = subprocess.run(

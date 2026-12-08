@@ -1,12 +1,13 @@
 # Privacy: what the audit log holds, and erasing a student
 
-KukGrade is used with children's data, so the permanent audit log is kept free of
-personal details.
+KukGrade is used with children's data. Student details, attendance, grading comments and
+outcomes are all personal data, so the permanent audit log is kept free of personal details.
 
 ## What an event holds
 
-- A student is named by **WKSA ID** only ("Student 123-4-001 created.") and, in the
-  event's details, by their internal `student_id`.
+- A student is named by **WKSA ID** only ("Student 123-4-001 created.",
+  `audit.recording.student_label`) and, in the event's details, by their internal
+  `student_id`.
 - A change to a student records **which fields changed** (`changed_fields`), never a
   name or a date of birth. Rank and status values are kept; they are not identifying.
 - The audit screen and the overview show the student's **current name beside the event**,

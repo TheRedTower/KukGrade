@@ -55,8 +55,11 @@ Dockerfile  The production image
 
 **The backend is the authority.** Permission checks, grading rules and syllabus
 rules live in the backend and are exposed through the API. The frontend reflects
-what the server says is allowed (for example, a candidate carries `can_be_moved`),
-and never hard-codes a rule.
+what the server says is allowed (for example, a candidate carries `can_be_moved`, and an
+assessment `marks_open`), and never hard-codes or re-derives a rule. Which syllabus a
+grading covers has one resolver, `syllabus.services.effective_syllabus_requirements`: the
+cumulative requirements through the testing rank for the candidate's age band, used by both
+the syllabus screen and assessment generation.
 
 **Services own every state change.** Each app has a `services.py` that validates a
 change, writes it in a transaction, and records its audit event in that same
@@ -104,6 +107,16 @@ how Django resets a test database. The few services that change a kept row on
 purpose (removing a proposal with its assessment, the demo's reset) go through
 `kept.bypass_update` or `kept.bypass_delete` with their reason, and a test keeps the list
 of modules allowed to.
+
+**Marks are logged, never rewritten.** An item is Met or Not met; a category's result is
+worked out from its items and never stored. Free text on an item is an append-only log of
+comments (`AssessmentItemComment`), each keeping its author and time, holding shortfalls and
+positive observations alike; the assessment's overall observation is
+`CandidateAssessment.notes`, and there is no separate praise field. Every change to a mark
+after the first carries a written reason in an append-only log
+(`AssessmentItemResultChange`); there is no reopen. After the session locks only the
+authorised Master may change a mark or add a comment, always with a reason, until that
+candidate's final decision; those entries carry `after_lock`.
 
 **One lock protocol.** Concurrent grading writes lock the grading session first, then
 any students in ascending id order, and validate only against rows re-read under those

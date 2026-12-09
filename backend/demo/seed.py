@@ -572,6 +572,9 @@ def history(club: Club) -> None:
             ("BLUE", p, 0),
             ("RED", p, 0),
             ("BROWN", p, 0),
+            # A pass at DBN is a stripe, not a promotion; short of the 75% a
+            # first national testing needs, so the history warns.
+            ("DAHN_BO", Decision(Verdict.PASS, Verdict.PASS), 10),
         ],
     )
     finished_grading(
@@ -599,6 +602,8 @@ def history(club: Club) -> None:
             ("RED_STRIPE", p, 0),
             ("BROWN_STRIPE", p, 0),
             ("BLACK_STRIPE", p, 0),
+            # The same DBN again: a second stripe, now past 75%.
+            ("DAHN_BO", Decision(Verdict.PASS, Verdict.PASS), 1),
         ],
     )
 

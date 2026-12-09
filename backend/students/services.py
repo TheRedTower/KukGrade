@@ -608,10 +608,12 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
         .exclude(session__status=GradingSession.Status.CANCELLED)
         .filter(student=locked, session__grading_date__gt=since)
         .exists()
-        # So is one graded since in the imported history; a record with only
+        # So is one graded since in the imported history, on a record confirmed
+        # as theirs (one waiting is only a name match); a record with only
         # its month counts if that month reaches into the five years.
         or any(
-            not imported.is_void
+            imported.student_id == locked.pk
+            and not imported.is_void
             and legacy_result(imported)
             and (
                 imported.grading_date > since

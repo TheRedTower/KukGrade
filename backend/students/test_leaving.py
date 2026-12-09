@@ -226,10 +226,28 @@ def test_an_imported_result_in_the_five_years_counts_but_an_absence_not() -> Non
         outcome=None,
     )
 
-    assert leave_long_inactive_students() == 1
+    # A result only waiting to be confirmed as theirs is a name match, no more.
+    matched = _inactive_since(student(wksa_id="123-4-911"), YEARS)
+    old = legacy_record(cycle_year=2019)
+    assert old.person_id is not None
+    link_person(
+        old.person_id,
+        matched,
+        version=1,
+        actor=user("leave-matcher@example.com", role=User.Role.ADMINISTRATOR),
+    )
+    waiting = legacy_record(
+        cycle_year=today.year,
+        cycle_month=today.month,
+        person=LegacyPerson.objects.get(pk=old.person_id),
+    )
+    assert waiting.student_id is None
+
+    assert leave_long_inactive_students() == 2
 
     assert Student.objects.get(pk=graded.pk).status == Student.Status.INACTIVE
     assert Student.objects.get(pk=absent.pk).status == Student.Status.LEFT
+    assert Student.objects.get(pk=matched.pk).status == Student.Status.LEFT
 
 
 def test_a_withdrawn_or_cancelled_grading_in_the_five_years_does_not_count() -> None:

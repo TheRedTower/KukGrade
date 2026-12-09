@@ -2574,6 +2574,10 @@ export interface components {
             age_band_display: string;
             session_id: number | null;
             candidate_id: number | null;
+            /** @description For a grading taken as DBN, the share of the syllabus through JKN met, as a whole percentage; null for any other grading. */
+            syllabus_met_percent: number | null;
+            /** @description Whether a grading taken as DBN met less of the syllabus than a first national testing needs. A warning, never a block. */
+            short_of_readiness: boolean;
         };
         GradingSession: {
             readonly id: number;
@@ -4049,6 +4053,8 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
+            readonly stripes: number | null;
             /** @description Whether the viewer may delete this student now: they may delete students, and no grading the student is in is waiting for its final decision. */
             readonly can_be_deleted: boolean;
             /** @description Why the student cannot be deleted yet, naming the grading that waits for its decision; null when nothing stands in the way. */
@@ -4102,6 +4108,8 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
+            readonly stripes: number | null;
             /**
              * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
              *

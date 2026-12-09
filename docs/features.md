@@ -129,6 +129,11 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   their age band and, for a Conditional result, what is still required, and links
   to its assessment. An imported grading's outcome reads as the recommendation it was
   ("Recommended: Pass").
+- **DBN stripes.** A DBN grades in-house for stripes: a Pass taken as DBN is a stripe, never a
+  promotion (the promotion ledger refuses it), and settles the registration so they can be
+  graded again. The count shows beside their rank; it counts gradings run in KukGrade, as an
+  imported record does not say which rank the student held. Each grading taken as DBN shows how much of the syllabus through JKN
+  they met, with a warning below the 75% a first national testing needs (never a block).
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
 - A withdrawn candidate whose student has since left cannot be reinstated until the student is set back to active or inactive, as a new registration would be refused.
 - A student's rank cannot be edited while they are registered for a grading that has not reached its result: withdraw them first.

@@ -84,6 +84,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     can_be_graded: true,
     next_rank: null,
     next_rank_name: null,
+    stripes: null,
     status_display: "Active",
     current_grading: null,
   };

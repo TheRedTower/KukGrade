@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
@@ -254,3 +255,23 @@ def test_the_session_says_when_its_summary_can_be_downloaded() -> None:
 
     assert offered[locked.pk] is True
     assert offered[open_session.pk] is False
+
+
+def test_a_dbn_pass_counts_as_a_stripe_unless_it_was_promoted_before() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    stripe = sealed(session, first_name="Gil", held="DAHN_BO", testing_for="JKN")
+    earlier = sealed(session, first_name="Hal", held="DAHN_BO", testing_for="JKN")
+    transition_grading_session(session, GradingSession.Status.LOCKED)
+    finalised_outcome(stripe)
+    promoted = finalised_outcome(earlier)
+    earlier.student.wksa_id = "A-20819"
+    earlier.student.save()
+    # Promoted the way the app allowed before a DBN pass became a stripe.
+    with patch.object(GradingCandidate, "is_stripe_grading", False):
+        promote_candidate(promoted, promoter("dbn-promoter@x.org"))
+
+    printed = pdf_text(download(session).content)
+
+    passes = printed.split("Passes by rank achieved", 1)[1]
+    assert "JKN: 1 A stripe at DBN: 1 Total: 2" in passes
+    assert "A stripe" in printed.split("Passes by rank achieved", 1)[0]

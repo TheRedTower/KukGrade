@@ -132,9 +132,9 @@ def test_the_locked_grading_waits_for_the_masters_decision() -> None:
     outcomes = CandidateOutcome.objects.filter(
         candidate__session=session_named("Spring Grading"),
     )
-    assert outcomes.filter(status=CandidateOutcome.Status.PROPOSED).count() == 5
+    assert outcomes.filter(status=CandidateOutcome.Status.PROPOSED).count() == 6
     # Two candidates have no recommendation yet, so they have no record at all.
-    assert outcomes.count() == 5
+    assert outcomes.count() == 6
     assert not outcomes.filter(status=CandidateOutcome.Status.FINALISED).exists()
     proposed = set(
         outcomes.filter(status=CandidateOutcome.Status.PROPOSED).values_list(
@@ -253,6 +253,34 @@ def test_a_dbn_shows_two_stripes_and_their_readiness() -> None:
         if item["syllabus_met_percent"] is not None
     ]
     assert readiness == [(winter.pk, False), (autumn.pk, True)]
+
+
+@pytest.mark.django_db
+def test_the_masters_pass_for_a_dbn_is_a_stripe_and_no_promotion() -> None:
+    candidate = GradingCandidate.objects.get(
+        session=session_named("Spring Grading"),
+        from_rank__code="DAHN_BO",
+    )
+    outcome = candidate.outcome
+    assert outcome.status == CandidateOutcome.Status.PROPOSED
+    assert outcome.proposed_outcome == CandidateOutcome.Outcome.PASS
+    client = sign_in("master@demo.example.com")
+    student = f"/api/students/{candidate.student_id}/"
+    assert client.get(student).json()["stripes"] == 0
+
+    response = client.patch(
+        f"/api/gradings/outcomes/{outcome.pk}/finalise/",
+        {"final_outcome": "PASS", "decision_notes": "Agreed."},
+        format="json",
+    )
+
+    assert response.status_code == 200, response.content
+    assert client.get(student).json()["stripes"] == 1
+    row = client.get(f"/api/gradings/candidates/{candidate.pk}/").json()
+    assert row["next_action"] == "VIEW_DECISION"
+    assert not Promotion.objects.filter(grading_candidate=candidate).exists()
+    candidate.student.refresh_from_db()
+    assert candidate.student.current_rank.code == "DAHN_BO"
 
 
 @pytest.mark.django_db

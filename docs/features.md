@@ -166,8 +166,8 @@ of past gradings, with a guided review before anything is saved. Past gradings a
 students, so they can be imported once the students are in. A student list runs through the same
 screens: what KukGrade found in the file, the things to check (its columns to match, then each
 row to fix or leave out on a page of its own), every row, and one save that adds the students
-once no row needs a fix. An upload that is abandoned is cleared once it is 24 hours old: each
-new upload clears the stale ones, and so does every start of the container. Past gradings come
+once no row needs a fix. An upload that is abandoned is cleared within an hour of turning 24
+hours old: the container clears the stale ones every hour, and each new upload does too. Past gradings come
 in sheet by sheet: uploading the whole workbook again brings in only its new sheets, a changed
 sheet only if chosen, and no record is ever added twice. Ranks and outcomes KukGrade can read
 are taken as read, and only what is left is listed to check, each one decision with "keep as

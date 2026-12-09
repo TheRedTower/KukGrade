@@ -114,9 +114,6 @@ and running more than one application worker (the rate limits need a shared cach
 - The container serves HTTPS with a self-signed certificate by default, so browsers warn. Use one of
   the [proxy recipes](installation.md#choose-how-people-reach-it) or your own certificate for real use.
 - Backups are documented but not scheduled for you.
-- Abandoned import uploads are cleared by the next upload or the next start of the container, not on a
-  timer: a server that is never restarted and receives no uploads keeps one until then. For a firm
-  limit, run `expire_stale_import_batches` from a scheduler ([installation](installation.md#maintenance)).
 - Data erasure on request: the audit log holds no names, dates of birth or typed text, so there is nothing to erase from it; the student's record and the copies outside the app (backups, PDFs) remain manual ([Privacy](privacy.md)).
 - The emergency Django admin is view-only for grading and student data, and for the role
   groups. A record that needs correcting is corrected in KukGrade, or by calling the

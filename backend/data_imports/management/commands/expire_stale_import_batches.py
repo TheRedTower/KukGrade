@@ -1,9 +1,9 @@
 """Expire abandoned import batches, remove source files nothing names, and
 delete the stored rows of imports finished long enough ago.
 
-No background worker exists in this codebase. The container runs this each time
-it starts and every upload clears the stale batches itself, so a scheduler is
-optional; run it by hand or from cron for a stricter limit, e.g.
+No background worker exists in this codebase. The container runs this when it
+starts and every hour after (kukgrade/serve.py), and every upload clears the
+stale batches itself, so no scheduler is needed; to run it by hand:
 `uv run python manage.py expire_stale_import_batches --hours 24`.
 """
 

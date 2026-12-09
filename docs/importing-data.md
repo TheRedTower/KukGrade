@@ -157,7 +157,6 @@ source.
 
 Uploaded files and stored rows contain personal data. They are deleted when an
 import is cancelled or expires (24 hours), and an import's stored rows are deleted once it
-has been finished for 30 days. An expired upload is cleared by the next upload or the next
-start of the container; finished rows past 30 days, by the next start of the container. Run
-`expire_stale_import_batches` daily for a firm limit on both
+has been finished for 30 days. The container clears both every hour (and each upload clears
+expired uploads too), so neither is kept more than an hour past its limit
 ([installation](installation.md#maintenance)).

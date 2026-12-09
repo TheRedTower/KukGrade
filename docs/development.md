@@ -54,8 +54,8 @@ file is needed. The Django browsable API is available only in debug. See
 ## Checks
 
 CI runs all of these on every push and pull request. Run them before opening a pull
-request: `make check` runs the Backend and Frontend lists below in order and stops at
-the first failure, and `make fix` applies Ruff's fixes and both formatters.
+request: `make check` runs the backend and frontend checks in order and stops at the
+first failure, and `make fix` applies Ruff's fixes and both formatters.
 
 **Commit hooks** (`.pre-commit-config.yaml`). `make hooks` installs them once per
 clone; they then run on the files in each commit and stop it when one fails or
@@ -76,41 +76,15 @@ five it runs as steps of its own. The hooks live in `.git`, which every worktree
 shares, so a branch made before the hooks existed needs `dev` merged in (or
 `git commit --no-verify`) to commit.
 
-**Backend** (needs the local PostgreSQL):
-
-```sh
-cd backend
-uv sync --frozen
-uv export --frozen --no-emit-project -o /tmp/requirements.txt
-uvx pip-audit@2.10.1 -r /tmp/requirements.txt --disable-pip   # known vulnerabilities, like npm audit below
-SKIP=ruff-check,ruff-format,prettier,eslint,stylelint uv run pre-commit run --all-files   # the commit hooks CI runs
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-DJANGO_DEBUG=true uv run python manage.py check
-DJANGO_DEBUG=true uv run python manage.py makemigrations --check --dry-run
-DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" DJANGO_DEBUG=false DJANGO_ALLOWED_HOSTS=kukgrade.example.com uv run python manage.py check --deploy --fail-level WARNING
-DJANGO_SETTINGS_MODULE=kukgrade.settings_test uv run python manage.py spectacular --file schema.yml --validate --fail-on-warn
-git diff --exit-code -- schema.yml
-uv run pytest -n auto
-```
-
-**Frontend:**
-
-```sh
-cd frontend
-npm ci
-npm run generate:types
-git diff --exit-code -- src/api/schema.ts
-npm run lint        # ESLint, then Stylelint (stylelint.config.mjs) for the CSS
-npm run format:check   # Prettier (.prettierrc.json); `npm run format` rewrites the files
-                       # (blame skips the reformat: git config blame.ignoreRevsFile .git-blame-ignore-revs)
-npm run knip        # unused files, exports and dependencies (knip.json leaves out the generated types)
-npm run typecheck
-npm run test
-npm run build
-npm audit --audit-level=high
-```
+**Backend and frontend.** The `check-backend` and `check-frontend` targets in the
+[`Makefile`](../Makefile) are the list, one command a line, in the order CI runs them; the
+backend needs the local PostgreSQL. Between them they cover: known vulnerabilities in the
+locked packages (pip-audit, `npm audit`), the commit hooks on every file, Ruff, Prettier,
+ESLint and Stylelint, mypy and TypeScript, Django's checks (the deploy check included) and
+missing migrations, the generated schema and types being up to date, unused frontend files
+and exports (knip), both test suites, and the frontend build. `make check-backend` or
+`make check-frontend` runs one side. The reformat commit is skipped by blame with
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 **Production image** (from the repository root):
 

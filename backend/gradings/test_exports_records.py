@@ -293,6 +293,7 @@ def test_a_record_never_holds_a_date_of_birth_or_an_email_address() -> None:
     session = grading_session(status=GradingSession.Status.OPEN)
     built = sealed(session)
     born = built.student.date_of_birth
+    assert born is not None
 
     printed = pdf_text(download(session, [built.pk]).content)
 

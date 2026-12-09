@@ -153,15 +153,15 @@ export function StudentDetailScreen() {
 
   const promotions = rankHistory?.promotions ?? [];
   const gradingHistoryItems = gradingHistoryQuery.data?.items ?? [];
-  // Deleted after their history began: kept so past gradings still show who
-  // it was, and closed to changes (the server refuses them).
-  const isDeleted = student.deleted_at !== null;
+  // Left after five years inactive: their details are erased and the record
+  // is closed until they are reinstated (the server refuses other changes).
+  const hasLeft = student.status === "LEFT";
 
   return (
     <section aria-labelledby="student-heading" className="page">
       <PageHeader
         back={{ to: "/students", label: "Students" }}
-        title={`${student.first_name} ${student.last_name}`}
+        title={student.full_name}
         titleId="student-heading"
         tag={<StudentStatusBadge status={student.status} label={student.status_display} />}
         subtitle={
@@ -191,25 +191,23 @@ export function StudentDetailScreen() {
                 History
               </Link>
             )}
-            {!isDeleted && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  editForm.reset();
-                  setIsEditModalOpen(true);
-                }}
-              >
-                Edit student
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onClick={() => {
+                editForm.reset();
+                setIsEditModalOpen(true);
+              }}
+            >
+              {hasLeft ? "Reinstate student" : "Edit student"}
+            </Button>
           </>
         }
       />
 
-      {isDeleted && (
-        <Alert tone="info" title={`Deleted on ${formatLongDate(student.deleted_at)}`}>
-          This student is no longer on the student list and their record can no longer be changed. It is kept so that
-          their past gradings, marks and decisions still show who they were.
+      {hasLeft && (
+        <Alert tone="info" title={`Left on ${formatLongDate(student.status_changed_at)}`}>
+          This student was inactive for five years, so their name, date of birth and other details were erased. Their
+          WKSA ID and gradings are kept. If they come back, reinstate them with their details.
         </Alert>
       )}
 
@@ -391,37 +389,34 @@ export function StudentDetailScreen() {
         {/* Right Column: Operational Sidebar */}
         <div className="stack detail-right-column">
           {/* Card 1: Grading readiness. Whether they can be registered is the
-              server's answer (can_be_graded); a deleted record is closed, so
-              it has no readiness to show. */}
-          {!isDeleted && (
-            <div className="card">
-              <h2 className="section-title section-title--ruled">Grading readiness</h2>
-              <div className="stack stack--4">
-                <div className="action-row">
-                  <span className="meta">Next rank</span>
-                  <span className="readiness-value item-title">
-                    {student.next_rank_name ?? "Highest curriculum rank"}
-                  </span>
-                </div>
-
-                <div className="action-row">
-                  <span className="meta">Current status</span>
-                  {student.can_be_graded ? (
-                    <Badge tone="success" icon={<CheckIcon size={14} />}>
-                      Can be registered
-                    </Badge>
-                  ) : (
-                    <Badge tone="danger">Cannot be registered</Badge>
-                  )}
-                </div>
-
-                <p className="readiness-guidance subtext">
-                  {statusMeaning} KukGrade does not track training time or attendance, so readiness is the instructor's
-                  judgement.
-                </p>
+              server's answer (can_be_graded). */}
+          <div className="card">
+            <h2 className="section-title section-title--ruled">Grading readiness</h2>
+            <div className="stack stack--4">
+              <div className="action-row">
+                <span className="meta">Next rank</span>
+                <span className="readiness-value item-title">
+                  {student.next_rank_name ?? "Highest curriculum rank"}
+                </span>
               </div>
+
+              <div className="action-row">
+                <span className="meta">Current status</span>
+                {student.can_be_graded ? (
+                  <Badge tone="success" icon={<CheckIcon size={14} />}>
+                    Can be registered
+                  </Badge>
+                ) : (
+                  <Badge tone="danger">Cannot be registered</Badge>
+                )}
+              </div>
+
+              <p className="readiness-guidance subtext">
+                {statusMeaning} KukGrade does not track training time or attendance, so readiness is the instructor's
+                judgement.
+              </p>
             </div>
-          )}
+          </div>
 
           {/* Card 2: Record status */}
           <div className="card">
@@ -440,7 +435,7 @@ export function StudentDetailScreen() {
                 </p>
               </div>
 
-              {!isDeleted && (
+              {!hasLeft && (
                 <Button
                   variant="secondary"
                   block
@@ -453,12 +448,7 @@ export function StudentDetailScreen() {
                 </Button>
               )}
 
-              {/* Whether they can be deleted now, and if not why, is the server's. */}
-              {currentUser?.can_delete_students && student.deletion_blocked_by && (
-                <p className="subtext" data-testid="student-delete-blocked">
-                  {student.deletion_blocked_by}
-                </p>
-              )}
+              {/* Whether they can be deleted is the server's: only a record with no gradings. */}
               {student.can_be_deleted && (
                 <Button
                   variant="danger"
@@ -478,7 +468,7 @@ export function StudentDetailScreen() {
       {isStatusModalOpen && (
         <StudentStatusDialog
           error={statusError}
-          name={`${student.first_name} ${student.last_name}`}
+          name={student.full_name}
           saving={isSavingStatus}
           status={student.status as StudentStatus}
           onClose={() => setIsStatusModalOpen(false)}
@@ -501,7 +491,10 @@ export function StudentDetailScreen() {
           onClose={() => setIsDeleteModalOpen(false)}
           onConfirm={handleDeleteStudent}
         >
-          <p>Delete this student? This cannot be undone. Their past gradings, marks and decisions stay as recorded.</p>
+          <p>
+            Delete this student? They have no gradings, so their record is erased and their WKSA ID is never given to
+            anyone else. This cannot be undone.
+          </p>
         </ConfirmDialog>
       )}
 
@@ -509,6 +502,7 @@ export function StudentDetailScreen() {
         <StudentEditDialog
           form={editForm}
           saving={isSavingEdit}
+          reinstate={hasLeft}
           student={student}
           onClose={() => setIsEditModalOpen(false)}
           onSave={(changes) => editMutation.mutate({ id: student.id, changes })}

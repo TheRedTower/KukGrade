@@ -29,7 +29,9 @@ from gradings.testing import (
 )
 from kukgrade import kept
 from kukgrade.testing import results
+from students.models import FORMER_STUDENT_NAME
 from students.services import create_student, delete_student
+from students.testing import leave
 
 pytestmark = pytest.mark.django_db
 
@@ -252,14 +254,16 @@ def test_the_subject_is_named_as_it_is_now_and_blank_once_erased() -> None:
     )
 
     remover = user("history-remover@example.com", role=User.Role.ADMINISTRATOR)
-    # Deleted after their decision: the record stays for its history, so the
-    # subject is still named and still leads to it.
-    delete_student(first.student, remover)
+    # Left: their name is erased, the record stays for its history, so the
+    # subject is still there and still leads to it.
+    name = first.student.first_name
+    leave(first.student)
     kept = admin.get(
         "/api/audit-events/subject/",
         {"subject": f"student:{first.student_id}"},
     ).json()
-    assert first.student.first_name in kept["name"]
+    assert name not in kept["name"]
+    assert FORMER_STUDENT_NAME in kept["name"]
     assert kept["exists"] is True
 
     # A record with no history is erased: blank once gone.

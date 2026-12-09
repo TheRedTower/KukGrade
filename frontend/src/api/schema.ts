@@ -3779,7 +3779,7 @@ export interface components {
             first_name?: string;
             last_name?: string;
             /** Format: date */
-            date_of_birth?: string;
+            date_of_birth?: string | null;
             current_rank?: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };
@@ -4043,25 +4043,25 @@ export interface components {
             readonly extra_information: components["schemas"]["StudentExtraInfo"][];
             first_name: string;
             last_name: string;
+            /** @description Their name, or "Former student" once it is erased. */
+            readonly full_name: string;
             /** Format: date */
-            date_of_birth: string;
+            date_of_birth: string | null;
             current_rank: number;
             readonly current_rank_name: string;
             status?: components["schemas"]["StudentStatusEnum"];
             readonly status_display: string;
+            /** Format: date-time */
+            readonly status_changed_at: string;
             readonly can_be_graded: boolean;
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
             /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
             readonly stripes: number | null;
-            /** @description Whether the viewer may delete this student now: they may delete students, and no grading the student is in is waiting for its final decision. */
+            /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
             readonly can_be_deleted: boolean;
-            /** @description Why the student cannot be deleted yet, naming the grading that waits for its decision; null when nothing stands in the way. */
-            readonly deletion_blocked_by: string | null;
             readonly age_band_display: string;
-            /** Format: date-time */
-            readonly deleted_at: string | null;
             /** Format: date-time */
             readonly created_at: string;
         };
@@ -4099,6 +4099,8 @@ export interface components {
             readonly wksa_id: string;
             readonly first_name: string;
             readonly last_name: string;
+            /** @description Their name, or "Former student" once it is erased. */
+            readonly full_name: string;
             readonly current_rank: number;
             readonly current_rank_code: string;
             readonly current_rank_name: string;
@@ -4111,14 +4113,14 @@ export interface components {
             /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
             readonly stripes: number | null;
             /**
-             * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
+             * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today. Null for a student who has left: their date of birth is erased.
              *
              *     * `AGE_8_AND_UNDER` - 8 and under
              *     * `AGE_9_TO_12` - 9-12
              *     * `AGE_13_TO_17` - 13-17
              *     * `AGE_18_AND_OVER` - 18+
              */
-            readonly age_band: components["schemas"]["AgeBandEnum"];
+            readonly age_band: (components["schemas"]["AgeBandEnum"] | components["schemas"]["NullEnum"]) | null;
             readonly age_band_display: string;
             /** @description The grading the student is registered for that has not reached its result, and how far it has got; null when there is none. */
             readonly current_grading: components["schemas"]["CurrentGrading"] | null;
@@ -4141,7 +4143,7 @@ export interface components {
             first_name: string;
             last_name: string;
             /** Format: date */
-            date_of_birth: string;
+            date_of_birth: string | null;
             current_rank: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };
@@ -6695,7 +6697,7 @@ export interface operations {
                 search?: string;
                 /** @description Only the students one import added. */
                 source_import?: number;
-                /** @description Comma-separated; one of ACTIVE, INACTIVE, LEFT. */
+                /** @description Students who have left are listed only when asked for here, or when listing one import's students. Comma-separated; one of ACTIVE, INACTIVE, LEFT. */
                 status?: string;
             };
             header?: never;

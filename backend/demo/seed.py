@@ -71,7 +71,7 @@ from gradings.services import (
 from kukgrade import kept
 from ranks.models import Rank
 from students.models import Student
-from students.services import create_student
+from students.services import create_student, leave_long_inactive_students
 
 Status = GradingSession.Status
 Result = CandidateAssessmentItem.Result
@@ -283,7 +283,8 @@ def create_students(club: Club) -> None:
     ranks = {rank.code: rank for rank in Rank.objects.all()}
     rows = [(*row, Student.Status.ACTIVE) for row in ROSTER]
     rows += [(*row, Student.Status.INACTIVE) for row in INACTIVE]
-    rows += [(*row, Student.Status.LEFT) for row in LEFT]
+    # Left only through the five-year clock, so added Inactive and aged below.
+    rows += [(*row, Student.Status.INACTIVE) for row in LEFT]
     for index, (first, last, age, rank_code, status) in enumerate(rows, start=1):
         create_student(
             wksa_id=f"123-4-{index:03d}",
@@ -294,6 +295,14 @@ def create_students(club: Club) -> None:
             status=status,
             actor=club.administrator,
         )
+    # The LEFT rows came last, so they hold the last IDs.
+    Student.objects.filter(
+        wksa_id__in=[
+            f"123-4-{index:03d}"
+            for index in range(len(rows) - len(LEFT) + 1, len(rows) + 1)
+        ],
+    ).update(status_changed_at=timezone.now() - timedelta(days=6 * 366))
+    leave_long_inactive_students()
 
 
 def pick(club: Club, rank_code: str) -> Student:

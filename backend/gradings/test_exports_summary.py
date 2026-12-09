@@ -154,7 +154,9 @@ def test_a_summary_never_holds_a_note_a_date_of_birth_or_an_email_address() -> N
 
     assert "Repeat the breaking." not in printed
     assert "Final decision recorded." not in printed
-    assert pdf.day(people["fail"].student.date_of_birth) not in printed
+    born = people["fail"].student.date_of_birth
+    assert born is not None
+    assert pdf.day(born) not in printed
     assert "@" not in printed
 
 

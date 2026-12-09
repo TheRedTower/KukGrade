@@ -11,7 +11,16 @@ from ranks.models import Rank
 from students import wksa_ids
 from syllabus.age import resolve_age_band
 
-STUDENT_DELETED_MESSAGE = "This student has been deleted."
+STUDENT_LEFT_MESSAGE = (
+    "This student has left, so their record is closed. Reinstate them with "
+    "their details first."
+)
+
+# What a student who has left is called: their name is erased.
+FORMER_STUDENT_NAME = "Former student"
+
+# How long a student stays Inactive before they become Left (owner, 2026-12-09).
+YEARS_INACTIVE_BEFORE_LEFT = 5
 
 
 class StudentStatus(models.TextChoices):
@@ -19,8 +28,9 @@ class StudentStatus(models.TextChoices):
     # Missing a grading never sets this: only a person does, deliberately.
     ACTIVE = "ACTIVE", "Active"
     INACTIVE = "INACTIVE", "Inactive"
-    # Gone. Blocks registration as a grading candidate, and is reversible
-    # if they come back. Grading history is retained either way.
+    # Gone: set only after YEARS_INACTIVE_BEFORE_LEFT years Inactive, never by
+    # hand. Their name, date of birth and extra details are erased; their ID
+    # and gradings stay, so they can be reinstated with their details again.
     LEFT = "LEFT", "Left"
 
 
@@ -34,7 +44,9 @@ STUDENT_STATUS_MEANINGS: dict[str, str] = {
         "the student can still be registered, and all history is kept."
     ),
     StudentStatus.LEFT: (
-        "Has left. Cannot be registered for gradings; all history is kept."
+        f"Inactive for {YEARS_INACTIVE_BEFORE_LEFT} years. Their name, date of "
+        "birth and extra details are erased; their ID and gradings are kept, "
+        "so they can be reinstated with their details if they come back."
     ),
 }
 
@@ -54,9 +66,10 @@ class Student(models.Model):
     previous_ids_checked = False
 
     wksa_id = models.CharField(max_length=32, unique=True)
-    first_name = models.CharField(max_length=150)
-    last_name = models.CharField(max_length=150)
-    date_of_birth = models.DateField()
+    # Blank once the student has left (erase_left_student).
+    first_name = models.CharField(max_length=150, blank=True)
+    last_name = models.CharField(max_length=150, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
     current_rank = models.ForeignKey(
         Rank,
         on_delete=models.PROTECT,
@@ -71,10 +84,8 @@ class Student(models.Model):
     # can show just its students; blank for one added by hand. By number for
     # the reason StudentExtraInfo.source_import is.
     source_import = models.PositiveIntegerField(null=True, blank=True)
-    # Set when the student is deleted after their history began
-    # (students.services.delete_student): gone from the lists and closed to
-    # changes, kept so their past gradings still show who it was.
-    deleted_at = models.DateTimeField(null=True, blank=True)
+    # When the status last changed: the clock for becoming Left.
+    status_changed_at = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -90,6 +101,20 @@ class Student(models.Model):
             models.CheckConstraint(
                 condition=Q(status__in=StudentStatus.values),
                 name="student_status_valid",
+            ),
+            # Every personal detail until they leave, none after.
+            models.CheckConstraint(
+                condition=(
+                    Q(status=StudentStatus.LEFT)
+                    & Q(first_name="", last_name="", date_of_birth__isnull=True)
+                )
+                | (
+                    ~Q(status=StudentStatus.LEFT)
+                    & ~Q(first_name="")
+                    & ~Q(last_name="")
+                    & Q(date_of_birth__isnull=False)
+                ),
+                name="student_details_held_until_left",
             ),
         ]
 
@@ -136,10 +161,25 @@ class Student(models.Model):
             and form is not wksa_ids.BLACK_BELT_ID
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
-        if not self.first_name:
-            errors["first_name"] = ["First name is required."]
-        if not self.last_name:
-            errors["last_name"] = ["Last name is required."]
+        if self.status == Student.Status.LEFT:
+            # Never added as Left, nor given details while Left.
+            if (
+                self._state.adding
+                or self.first_name
+                or self.last_name
+                or self.date_of_birth
+            ):
+                errors["status"] = [
+                    "A student becomes Left only after "
+                    f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
+                ]
+        else:
+            if not self.first_name:
+                errors["first_name"] = ["First name is required."]
+            if not self.last_name:
+                errors["last_name"] = ["Last name is required."]
+            if self.date_of_birth is None:
+                errors["date_of_birth"] = ["Date of birth is required."]
         if self.date_of_birth and self.date_of_birth > timezone.localdate():
             errors["date_of_birth"] = ["Date of birth cannot be in the future."]
         if stored:
@@ -155,12 +195,12 @@ class Student(models.Model):
 
     @property
     def full_name(self) -> str:
-        return f"{self.first_name} {self.last_name}".strip()
+        return f"{self.first_name} {self.last_name}".strip() or FORMER_STUDENT_NAME
 
     @property
     def can_be_graded(self) -> bool:
         """Whether this student may be registered as a grading candidate."""
-        return self.status != Student.Status.LEFT and self.deleted_at is None
+        return self.status != Student.Status.LEFT
 
     @property
     def age_band(self) -> str:
@@ -171,7 +211,8 @@ class Student(models.Model):
     def age_band_display(self) -> str:
         from syllabus.models import AgeBand
 
-        return AgeBand(self.age_band).label
+        # A student who has left has no date of birth, so no band.
+        return AgeBand(self.age_band).label if self.date_of_birth else ""
 
 
 class PreviousWksaId(models.Model):
@@ -213,11 +254,11 @@ class PreviousWksaId(models.Model):
 
 
 class RetiredWksaId(models.Model):
-    """An ID whose student was deleted: still never given to anyone else.
+    """An ID whose student was erased: still never given to anyone else.
 
-    Written by `students.services.delete_student` for the deleted student's
+    Written by `students.services.delete_student` for the erased student's
     current ID and every previous one (owner, 2026-10-20: "same for
-    deletions"). Either form, since a deleted black belt's ID is retired too.
+    deletions"). Either form, since an erased black belt's ID is retired too.
     Nothing else about the student is kept here; the deletion's audit event
     has the rest.
     """
@@ -251,7 +292,8 @@ class StudentExtraInfo(models.Model):
 
     A column the importer chose to keep - a parent's phone, a note - stored as
     the file labelled it, rather than dropped or turned into a new field.
-    Personal data like the rest of the student, and deleted with them.
+    Personal data like the rest of the student: deleted with them, and when
+    they leave.
     """
 
     student = models.ForeignKey(

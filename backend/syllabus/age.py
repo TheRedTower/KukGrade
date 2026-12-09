@@ -62,6 +62,8 @@ def with_age_band_on(students: QuerySet[Student], on_date: date) -> QuerySet[Stu
     students is banded - and filtered by band - without one row at a time.
     """
     band = Case(
+        # A student who has left has no date of birth, so no band.
+        When(age_in_years__isnull=True, then=Value(None)),
         *(
             When(age_in_years__lte=oldest, then=Value(band))
             for band, oldest in AGE_BAND_OLDEST.items()

@@ -280,7 +280,7 @@ def test_start_up_sweeps_abandoned_uploads_after_migrating_and_never_stops_for_i
     assert [command for command, _ in ran] == [
         ["manage.py", "migrate", "--noinput"],
         ["manage.py", "issue_setup_code"],
-        ["manage.py", "expire_stale_import_batches"],
+        ["manage.py", "sweep"],
     ]
     # Migrating must succeed to start; the sweep must not decide whether to.
     assert [check for _, check in ran] == [True, True, False]

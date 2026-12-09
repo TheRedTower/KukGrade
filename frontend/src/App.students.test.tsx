@@ -147,6 +147,7 @@ describe("Students registry screen (/students)", () => {
         wksa_id: "UK-1001",
         first_name: "Bruce",
         last_name: "Wayne",
+        full_name: "Bruce Wayne",
         current_rank: 1,
         current_rank_code: "W",
         current_rank_name: "White Belt",
@@ -170,6 +171,7 @@ describe("Students registry screen (/students)", () => {
         wksa_id: "UK-1002",
         first_name: "Clark",
         last_name: "Kent",
+        full_name: "Clark Kent",
         current_rank: 2,
         current_rank_code: "YS",
         current_rank_name: "Yellow Stripe",
@@ -188,6 +190,7 @@ describe("Students registry screen (/students)", () => {
         wksa_id: "UK-1003",
         first_name: "Diana",
         last_name: "Prince",
+        full_name: "Diana Prince",
         current_rank: 5,
         current_rank_code: "B",
         current_rank_name: "Blue Belt",
@@ -320,6 +323,7 @@ describe("Students registry screen (/students)", () => {
               wksa_id: "UK-1001",
               first_name: "Bruce",
               last_name: "Wayne",
+              full_name: "Bruce Wayne",
               current_rank: 1,
               current_rank_code: "W",
               current_rank_name: "White Belt",
@@ -355,7 +359,12 @@ describe("Students registry screen (/students)", () => {
       .map(([url]) => new URL(String(url), "http://localhost").searchParams.get("search"))
       .filter((value): value is string => value !== null);
     expect(searched).toEqual(["Nonexistent"]);
-    expect(screen.getByText("No records match your active search and filter criteria.")).toBeVisible();
+    // With no status chosen, the list is current students, so it says where those who left are.
+    expect(
+      screen.getByText(
+        "No records match your active search and filter criteria. Students who have left are under the Left status.",
+      ),
+    ).toBeVisible();
 
     // Click "Clear all filters"
     const clearButton = screen.getByRole("button", { name: /Clear all filters/i });
@@ -572,7 +581,6 @@ describe("Add student screen (/students/new)", () => {
           next_rank_name: null,
           stripes: null,
           can_be_deleted: false,
-          deletion_blocked_by: null,
           age_band: "AGE_18_AND_OVER",
           age_band_display: "18+",
           created_at: "2026-09-17T12:00:00Z",
@@ -801,19 +809,19 @@ describe("Student detail screen (/students/:id)", () => {
     extra_information: [],
     first_name: "Alex",
     last_name: "Carter",
+    full_name: "Alex Carter",
     date_of_birth: "2012-04-24",
     current_rank: 2,
     current_rank_name: "Yellow Stripe",
     status: "ACTIVE",
     status_display: "Active",
+    status_changed_at: "2021-01-08T10:00:00Z",
     can_be_graded: true,
     next_rank: 3,
     next_rank_name: "Yellow Belt",
     stripes: null,
     can_be_deleted: false,
-    deletion_blocked_by: null,
     age_band_display: "13-17",
-    deleted_at: null,
     created_at: "2021-01-08T10:00:00Z",
   } satisfies StudentDetail;
 

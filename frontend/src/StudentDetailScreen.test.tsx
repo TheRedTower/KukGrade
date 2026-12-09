@@ -14,6 +14,7 @@ const mockGetStudent = vi.fn();
 const mockGetStudentRankHistory = vi.fn();
 const mockGetStudentGradingHistory = vi.fn();
 const mockDeleteStudent = vi.fn();
+const mockUpdateStudent = vi.fn();
 
 vi.mock("./auth", () => ({
   useAuth: () => ({ user: currentUser, status: "authenticated" }),
@@ -28,6 +29,7 @@ vi.mock("./api", async () => {
     getStudentRankHistory: (...args: unknown[]) => mockGetStudentRankHistory(...args),
     getStudentGradingHistory: (...args: unknown[]) => mockGetStudentGradingHistory(...args),
     deleteStudent: (...args: unknown[]) => mockDeleteStudent(...args),
+    updateStudent: (...args: unknown[]) => mockUpdateStudent(...args),
   };
 });
 
@@ -39,19 +41,19 @@ const student = {
   extra_information: [],
   first_name: "Alex",
   last_name: "Kim",
+  full_name: "Alex Kim",
   date_of_birth: "2015-03-20",
   current_rank: 2,
   current_rank_name: "Yellow Stripe",
   status: "ACTIVE",
   status_display: "Active",
+  status_changed_at: "2025-01-01T00:00:00Z",
   can_be_graded: true,
   next_rank: null,
   next_rank_name: null,
   stripes: null,
   can_be_deleted: false,
-  deletion_blocked_by: null,
   age_band_display: "9-12",
-  deleted_at: null,
   created_at: "2025-01-01T00:00:00Z",
 } satisfies StudentDetail;
 
@@ -146,7 +148,7 @@ describe("StudentDetailScreen delete action", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Delete student",
     });
-    expect(dialog).toHaveTextContent("past gradings, marks and decisions stay as recorded");
+    expect(dialog).toHaveTextContent("never given to anyone else");
 
     await user.click(within(dialog).getByRole("button", { name: "Delete student" }));
 
@@ -154,26 +156,12 @@ describe("StudentDetailScreen delete action", () => {
     await waitFor(() => expect(screen.getByText("Students list")).toBeInTheDocument());
   });
 
-  it("says why a student cannot be deleted yet and offers no delete", async () => {
-    signInAsAdministrator();
-    mockGetStudent.mockResolvedValue({
-      ...student,
-      deletion_blocked_by:
-        "This student is in the grading 'Spring grading', which has not reached its final decision for them yet.",
-    });
-
-    renderScreen();
-
-    expect(await screen.findByTestId("student-delete-blocked")).toHaveTextContent("'Spring grading'");
-    expect(screen.queryByRole("button", { name: "Delete student" })).not.toBeInTheDocument();
-  });
-
   it("shows the server's reason when a delete is refused after the page loaded", async () => {
     signInAsAdministrator();
     mockGetStudent.mockResolvedValue({ ...student, can_be_deleted: true });
     mockDeleteStudent.mockRejectedValue(
       new ApiError(
-        "This student is in the grading 'Spring grading', which has not reached its final decision for them yet.",
+        "This student has grading history, so their record is kept. Once they have been Inactive for 5 years they become Left and their details are erased.",
         400,
       ),
     );
@@ -184,44 +172,66 @@ describe("StudentDetailScreen delete action", () => {
     const dialog = await screen.findByRole("dialog", { name: "Delete student" });
     await user.click(within(dialog).getByRole("button", { name: "Delete student" }));
 
-    expect(await within(dialog).findByText(/'Spring grading'/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/grading history/)).toBeInTheDocument();
   });
 
-  it("shows a deleted student's record as kept and closed to changes", async () => {
+  it("shows a student who has left as a former student, closed until reinstated", async () => {
     signInAsAdministrator();
     mockGetStudent.mockResolvedValue({
       ...student,
-      deleted_at: "2026-11-07T10:00:00Z",
+      first_name: "",
+      last_name: "",
+      full_name: "Former student",
+      date_of_birth: null,
+      age_band_display: "",
+      status: "LEFT",
+      status_display: "Left",
+      status_changed_at: "2026-11-07T10:00:00Z",
+      can_be_graded: false,
     });
 
     renderScreen();
 
-    expect(await screen.findByText("Deleted on 7 November 2026")).toBeInTheDocument();
-    expect(screen.getByText(/still show who\s+they were/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Former student" })).toBeInTheDocument();
+    expect(screen.getByText("Left on 7 November 2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit student" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change status" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete student" })).not.toBeInTheDocument();
+    expect(screen.getByText("Cannot be registered")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reinstate student" })).toBeInTheDocument();
   });
 
-  it("does not offer a deleted student for registration, whatever their status", async () => {
+  it("reinstates a student who has left with the details they give", async () => {
     signInAsAdministrator();
-    // A deleted student keeps the status they had; the server says they
-    // cannot be graded, and the page follows it.
     mockGetStudent.mockResolvedValue({
       ...student,
-      status: "ACTIVE",
+      first_name: "",
+      last_name: "",
+      full_name: "Former student",
+      date_of_birth: null,
+      status: "LEFT",
+      status_display: "Left",
       can_be_graded: false,
-      next_rank: null,
-      next_rank_name: null,
       stripes: null,
-      deleted_at: "2026-11-07T10:00:00Z",
     });
+    mockUpdateStudent.mockResolvedValue(student);
+    const user = userEvent.setup();
 
     renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reinstate student" });
+    await user.type(within(dialog).getByLabelText(/First name/), "Alex");
+    await user.type(within(dialog).getByLabelText(/Last name/), "Kim");
+    await user.type(within(dialog).getByLabelText(/Date of birth/), "2015-03-20");
+    await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
 
-    expect(await screen.findByText("Deleted on 7 November 2026")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Grading readiness" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Can be registered")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockUpdateStudent).toHaveBeenCalledWith(42, {
+        status: "ACTIVE",
+        first_name: "Alex",
+        last_name: "Kim",
+        date_of_birth: "2015-03-20",
+      }),
+    );
   });
 });
 

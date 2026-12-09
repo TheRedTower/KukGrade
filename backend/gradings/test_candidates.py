@@ -11,7 +11,6 @@ from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
 from rest_framework.test import APIClient
 
-from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from gradings.models import (
     CandidateAssessment,
@@ -38,6 +37,7 @@ from gradings.testing import (
 )
 from kukgrade.testing import results
 from students.models import Student
+from students.testing import leave
 from syllabus.age import resolve_age_band
 from syllabus.models import AgeBand, SyllabusRequirement
 
@@ -479,33 +479,6 @@ def test_reinstating_a_withdrawn_candidate_clears_the_withdrawal() -> None:
     assert reinstated.withdrawn_by is None and reinstated.withdrawn_at is None
 
 
-def test_a_deleted_students_withdrawn_registration_cannot_be_reinstated() -> None:
-    """Withdrawn, then deleted: their registration is kept as history and
-    never made active again, singly or in bulk (Codex, #192)."""
-    from students.services import delete_student
-
-    built = candidate(session=grading_session(status=GradingSession.Status.OPEN))
-    actor = user("reinstate-deleted@example.com")
-    apply_candidate_update(
-        built, status="WITHDRAWN", withdrawal_reason="ABSENT", actor=actor
-    )
-    admin = user("reinstate-deleted-admin@example.com", role=User.Role.ADMINISTRATOR)
-    assert delete_student(built.student, admin) is False
-    built.refresh_from_db()
-
-    with pytest.raises(ValidationError, match="has been deleted"):
-        apply_candidate_update(built, status="REGISTERED", actor=actor)
-    response = auth_client("reinstate-deleted-api@example.com").post(
-        "/api/gradings/candidates/bulk-update-status/",
-        {"candidates": [built.pk], "status": "REGISTERED"},
-        format="json",
-    )
-
-    assert "has been deleted" in str(response.json())
-    built.refresh_from_db()
-    assert built.status == GradingCandidate.Status.WITHDRAWN
-
-
 def test_candidate_patch_changes_nothing_but_the_session() -> None:
     built = candidate(session=grading_session(status=GradingSession.Status.OPEN))
     other = student(wksa_id="123-4-500")
@@ -833,7 +806,7 @@ def test_bulk_register_names_only_the_already_registered_rows() -> None:
     session = grading_session()
     elsewhere = grading_session(title="Summer Grading")
     registered = student(wksa_id="123-4-516")
-    left = student(wksa_id="123-4-517", status=Student.Status.LEFT)
+    left = leave(student(wksa_id="123-4-517"))
     held = student(wksa_id="123-4-518")
     candidate(session=session, student=registered)
     candidate(session=elsewhere, student=held)
@@ -1123,9 +1096,7 @@ def test_bulk_update_status_is_independent_when_one_candidates_session_is_locked
 
 def test_a_student_who_has_left_cannot_be_registered_for_a_grading() -> None:
     session = grading_session(status=GradingSession.Status.DRAFT)
-    learner = student(wksa_id="123-4-530")
-    learner.status = Student.Status.LEFT
-    learner.save()
+    learner = leave(student(wksa_id="123-4-530"))
 
     with pytest.raises(ValidationError) as exc_info:
         build_candidate(
@@ -1222,7 +1193,9 @@ def test_registration_decides_on_the_student_as_stored_not_as_passed() -> None:
     session = grading_session(status=GradingSession.Status.OPEN)
     registered_before = student()
     stale = Student.objects.get(pk=registered_before.pk)
-    Student.objects.filter(pk=registered_before.pk).update(status=Student.Status.LEFT)
+    Student.objects.filter(pk=registered_before.pk).update(
+        status=Student.Status.LEFT, first_name="", last_name="", date_of_birth=None
+    )
 
     with pytest.raises(ValidationError):
         register_candidate(
@@ -1321,6 +1294,25 @@ def test_a_registration_overtaken_by_a_promotion_can_be_withdrawn_after_lock() -
     assert stale.status == GradingCandidate.Status.WITHDRAWN
 
 
+def test_a_withdrawn_registration_of_a_student_who_left_is_not_moved() -> None:
+    # Refused for the reason that holds, not for the erased date of birth.
+    built = candidate(
+        session=grading_session(status=GradingSession.Status.OPEN),
+        status=GradingCandidate.Status.WITHDRAWN,
+    )
+    leave(built.student)
+    built.refresh_from_db()
+
+    with pytest.raises(ValidationError, match="has left"):
+        apply_candidate_update(
+            built,
+            session=grading_session(
+                title="Later grading", status=GradingSession.Status.OPEN
+            ),
+            actor=user("move-left@example.com"),
+        )
+
+
 def test_a_student_who_left_cannot_be_reinstated_until_they_return() -> None:
     """Withdrawn, then marked as left: put back neither singly nor in bulk,
     as registering them would be refused (Codex, #267)."""
@@ -1332,7 +1324,8 @@ def test_a_student_who_left_cannot_be_reinstated_until_they_return() -> None:
         status=GradingCandidate.Status.WITHDRAWN,
     )
     actor = user("reinstate-left@example.com")
-    update_student(built.student, status=Student.Status.LEFT, actor=actor)
+    born = built.student.date_of_birth
+    leave(built.student)
     built.refresh_from_db()
 
     with pytest.raises(ValidationError, match="has left"):
@@ -1347,7 +1340,15 @@ def test_a_student_who_left_cannot_be_reinstated_until_they_return() -> None:
     assert updated == []
     assert "has left" in errors[str(built.pk)][0]
 
-    update_student(built.student, status=Student.Status.INACTIVE, actor=actor)
+    # Reinstated with their details, which leaving erased.
+    update_student(
+        built.student,
+        status=Student.Status.INACTIVE,
+        first_name="Alex",
+        last_name="Kim",
+        date_of_birth=born,
+        actor=actor,
+    )
     built.refresh_from_db()
     reinstated = apply_candidate_update(
         built, status=GradingCandidate.Status.REGISTERED, actor=actor

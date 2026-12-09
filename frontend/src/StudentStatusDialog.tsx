@@ -23,7 +23,8 @@ export function StudentStatusDialog({
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState(status);
-  const choices = useChoices().student_statuses;
+  // Left is never chosen: the server sets it after five years inactive.
+  const choices = useChoices().student_statuses.filter((choice) => choice.value !== "LEFT");
 
   return (
     <ConfirmDialog

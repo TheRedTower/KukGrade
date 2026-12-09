@@ -243,7 +243,7 @@ def score_student(
 def student_pool() -> list[Student]:
     """Every student a record could be about, read once for many names."""
     return list(
-        Student.objects.filter(deleted_at__isnull=True)
+        Student.objects.exclude(status=Student.Status.LEFT)
         .select_related("current_rank")
         .order_by("pk"),
     )

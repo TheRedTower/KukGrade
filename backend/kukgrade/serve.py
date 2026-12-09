@@ -411,10 +411,11 @@ def main() -> int:
         for command in commands:
             run([sys.executable, *command], env=env)
 
-        # Abandoned uploads hold personal data and must not wait for a
-        # scheduler: swept here, then hourly by supervise(). A failed sweep is
-        # reported, never a reason not to start or to stop.
-        sweep_command = [sys.executable, "manage.py", "expire_stale_import_batches"]
+        # Abandoned uploads and long-inactive students' details are personal
+        # data and must not wait for a scheduler: swept here, then hourly by
+        # supervise(). A failed sweep is reported, never a reason not to start
+        # or to stop.
+        sweep_command = [sys.executable, "manage.py", "sweep"]
         run(sweep_command, env=env, check=False)
         app = spawn(
             [

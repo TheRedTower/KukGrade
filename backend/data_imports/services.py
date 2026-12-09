@@ -1040,7 +1040,9 @@ def _classify_student_row(
         issue("status", STATUS_NOT_RECOGNISED.format(status=status_text))
         status_text = Student.Status.ACTIVE
     elif status_text == Student.Status.LEFT:
-        issue("status", LEFT_NOT_IMPORTED)
+        # Said only of a row that would add a student; one already here is skipped.
+        if wksa_id not in existing_wksa_ids and wksa_id not in replaced_wksa_ids:
+            issue("status", LEFT_NOT_IMPORTED)
         status_text = Student.Status.INACTIVE
 
     for name, message in _student_model_issues(

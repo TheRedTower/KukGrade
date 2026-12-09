@@ -322,9 +322,12 @@ def test_a_row_for_a_student_who_left_points_to_reinstating_them() -> None:
             current_rank=rank("YELLOW"),
         ),
     )
-    batch = upload_batch(content=student_workbook([CLEAN_ROW]))
+    marked_left = list(CLEAN_ROW)
+    marked_left[FIELD_INDEX["status"]] = "Left"
+    batch = upload_batch(content=student_workbook([marked_left]))
     row = check_roster(batch, column_mapping=STANDARD_MAPPING).rows[0]
     assert row.outcome == "SKIP_EXISTING"
+    # Not asked to choose a status for a row that is skipped anyway.
     assert row.issues == [RETURNING_STUDENT_MESSAGE]
 
 

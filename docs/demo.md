@@ -20,6 +20,9 @@ services the application uses, so the audit log and the promotion ledger are gen
 
 - two **completed** gradings, with promotions, a Fail, a Conditional and a Pass the Master
   gave against the instructor's recommendation;
+- a DBN with two **stripes** from those gradings: the first short of the 75% of the syllabus a
+  first national testing needs (shown as a warning in their history), the second past it;
+- a student who has **left**: inactive for five years, so their name and details are erased;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master;
 - an **open** grading today, some assessments finished, some part way (with comments), some
   not started, and one candidate withdrawn;

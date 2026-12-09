@@ -237,6 +237,25 @@ def test_the_audit_log_is_real_and_dated_to_the_gradings() -> None:
 
 
 @pytest.mark.django_db
+def test_a_dbn_shows_two_stripes_and_their_readiness() -> None:
+    client = sign_in("instructor@demo.example.com")
+    dbn = GradingCandidate.objects.get(
+        session=session_named("Autumn Grading"),
+        from_rank__code="DAHN_BO",
+    ).student
+    assert client.get(f"/api/students/{dbn.pk}/").json()["stripes"] == 2
+    items = client.get(f"/api/students/{dbn.pk}/grading-history/").json()["items"]
+    # Newest first: past 75% at Winter, short of it at Autumn.
+    autumn, winter = session_named("Autumn Grading"), session_named("Winter Grading")
+    readiness = [
+        (item["session_id"], item["short_of_readiness"])
+        for item in items
+        if item["syllabus_met_percent"] is not None
+    ]
+    assert readiness == [(winter.pk, False), (autumn.pk, True)]
+
+
+@pytest.mark.django_db
 def test_only_the_master_may_decide_and_nobody_is_a_superuser() -> None:
     users = {user.email: user for user in User.objects.filter(email__in=PERSONA_EMAILS)}
     master = users["master@demo.example.com"]

@@ -250,6 +250,23 @@ def test_an_imported_result_in_the_five_years_counts_but_an_absence_not() -> Non
     assert Student.objects.get(pk=matched.pk).status == Student.Status.LEFT
 
 
+def test_the_person_of_a_record_linked_on_its_own_loses_the_name_too() -> None:
+    subject = student(wksa_id="123-4-912")
+    linked = legacy_record(student=subject, cycle_year=2019)
+    assert linked.person_id is not None
+    LegacyPerson.objects.filter(pk=linked.person_id).update(
+        reasons=[f"Written as {subject.first_name} K."],
+    )
+    version = LegacyPerson.objects.get(pk=linked.person_id).version
+
+    leave(subject)
+
+    person = LegacyPerson.objects.get(pk=linked.person_id)
+    assert person.student_id is None
+    assert person.reasons == []
+    assert person.version == version + 1
+
+
 def test_a_withdrawn_or_cancelled_grading_in_the_five_years_does_not_count() -> None:
     withdrawn = candidate(
         session=grading_session(status=GradingSession.Status.OPEN),

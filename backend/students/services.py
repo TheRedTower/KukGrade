@@ -661,7 +661,8 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
             configuration_json=batch.configuration_json,
         )
     # Why the imported records were grouped quotes the names as written.
-    LegacyPerson.objects.filter(student=locked).update(
+    # Every person of theirs, also one whose record was linked on its own.
+    LegacyPerson.objects.filter(pk__in=people).update(
         reasons=[],
         version=F("version") + 1,
     )

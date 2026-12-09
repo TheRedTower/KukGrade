@@ -205,7 +205,7 @@ class StudentViewSet(
             # A student who has left is out of the list unless asked for. One
             # student is always reachable, so a link to them still opens.
             params = self.request.query_params
-            if "status" not in params and "source_import" not in params:
+            if not params.get("status") and not params.get("source_import"):
                 students = students.exclude(status=Student.Status.LEFT)
             return with_next_rank(
                 with_current_grading(

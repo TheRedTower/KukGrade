@@ -16,7 +16,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.utils import timezone
 
 from accounts.models import User
@@ -598,7 +598,10 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
     # nor the fingerprint of it: the rest of the hash is in the same row, so
     # the old key would give the name back to anyone guessing.
     sheets: dict[int, set[str]] = {}
-    for imported in LegacyGradingRecord.objects.filter(student=locked):
+    # Records waiting to be confirmed are theirs too, through their person.
+    for imported in LegacyGradingRecord.objects.filter(
+        Q(student=locked) | Q(person__student=locked),
+    ):
         imported.source_name = FORMER_STUDENT_NAME
         kept.bypass_update(
             LegacyGradingRecord.objects.filter(pk=imported.pk),

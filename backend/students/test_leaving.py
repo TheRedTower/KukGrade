@@ -91,6 +91,14 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     LegacyPerson.objects.filter(pk=imported.person_id).update(
         reasons=[f"Written as {name} K."],
     )
+    # A record imported since, joined to them but not yet confirmed.
+    waiting = legacy_record(
+        source_name=f"{name} Kim",
+        source_batch=batch,
+        source_sheet="07-2025",
+        person=LegacyPerson.objects.get(pk=imported.person_id),
+    )
+    assert waiting.student_id is None
     version = LegacyPerson.objects.get(pk=imported.person_id).version
     # A finished import, which is kept as it was but for this erasure.
     ImportBatch.objects.filter(pk=batch.pk).update(
@@ -115,11 +123,13 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     # The fingerprint of the name as written goes too.
     assert imported.content_key != named_key
     assert imported.content_key == legacy_content_key(imported)
+    waiting.refresh_from_db()
+    assert waiting.source_name == FORMER_STUDENT_NAME
     # And their sheet's fingerprint, which the other records could rebuild.
     batch.refresh_from_db()
     assert [sheet["fingerprint"] for sheet in batch.configuration.sheets] == [
         "",
-        "f" * 64,
+        "",
     ]
     person = LegacyPerson.objects.get(pk=imported.person_id)
     assert person.reasons == []
@@ -280,9 +290,8 @@ def test_nobody_sets_a_student_left_by_hand() -> None:
     assert "5 years inactive" in edited.json()["error"]["fields"]["status"][0]
     assert created.status_code == 400, created.json()
     assert "5 years inactive" in str(created.json())
-    # Not even with no details to erase.
+    # Not even with no details to erase: blank details are refused first.
     assert blank.status_code == 400, blank.json()
-    assert "5 years inactive" in str(blank.json())
     assert not Student.objects.filter(wksa_id="123-4-906").exists()
     assert Student.objects.get(pk=subject.pk).status == Student.Status.ACTIVE
 

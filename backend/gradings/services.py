@@ -122,7 +122,7 @@ def validate_student_can_be_graded(student: Student) -> None:
             {
                 "student": [
                     "This student has left and cannot be registered for a "
-                    "grading. Set their status back to active or inactive first.",
+                    "grading. Reinstate them on their page first.",
                 ],
             },
         )

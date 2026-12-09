@@ -329,8 +329,10 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "created_at",
         )
         extra_kwargs = {
-            field: {"required": True}
-            for field in ("first_name", "last_name", "date_of_birth")
+            # Blank only once Left, which no request sets.
+            "first_name": {"required": True, "allow_blank": False},
+            "last_name": {"required": True, "allow_blank": False},
+            "date_of_birth": {"required": True, "allow_null": False},
         }
         read_only_fields = (
             "id",

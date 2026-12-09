@@ -578,6 +578,8 @@ def test_students_who_have_left_are_listed_only_when_asked_for() -> None:
 
     assert sorted(roster_names(client, "")) == ["123-4-528", "123-4-529"]
     assert roster_names(client, "search=123-4-532") == []
+    # An empty filter is no filter, so it asks for nothing.
+    assert len(roster_names(client, "status=&source_import=")) == 2
     assert roster_names(client, "status=LEFT") == ["123-4-532"]
     # An import's results show everyone it added.
     assert roster_names(client, "source_import=7") == ["123-4-532"]

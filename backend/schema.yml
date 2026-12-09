@@ -8000,14 +8000,15 @@ components:
           maxLength: 32
         first_name:
           type: string
+          minLength: 1
           maxLength: 150
         last_name:
           type: string
+          minLength: 1
           maxLength: 150
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         status:
@@ -8587,7 +8588,6 @@ components:
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         current_rank_name:
@@ -8810,14 +8810,15 @@ components:
           maxLength: 32
         first_name:
           type: string
+          minLength: 1
           maxLength: 150
         last_name:
           type: string
+          minLength: 1
           maxLength: 150
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         status:

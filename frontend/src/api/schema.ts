@@ -3779,7 +3779,7 @@ export interface components {
             first_name?: string;
             last_name?: string;
             /** Format: date */
-            date_of_birth?: string;
+            date_of_birth?: string | null;
             current_rank?: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };
@@ -4046,7 +4046,7 @@ export interface components {
             /** @description Their name, or "Former student" once it is erased. */
             readonly full_name: string;
             /** Format: date */
-            date_of_birth: string;
+            date_of_birth: string | null;
             current_rank: number;
             readonly current_rank_name: string;
             status?: components["schemas"]["StudentStatusEnum"];
@@ -4143,7 +4143,7 @@ export interface components {
             first_name: string;
             last_name: string;
             /** Format: date */
-            date_of_birth: string;
+            date_of_birth: string | null;
             current_rank: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };

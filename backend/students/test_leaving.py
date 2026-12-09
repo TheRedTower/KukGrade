@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from data_imports.models import ImportBatch
-from data_imports.testing import legacy_record
+from data_imports.testing import legacy_batch, legacy_record
 from gradings.legacy_person_services import link_person
 from gradings.models import (
     CandidateAssessment,
@@ -75,13 +75,14 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     batch.configuration.sheets = [
         {
             "name": sheet,
-            "cycle_year": 2025,
+            "cycle_year": 2019,
             "cycle_month": month,
             "records": 1,
             "fingerprint": "f" * 64,
             "included": True,
         }
-        for sheet, month in (("06-2025", 6), ("07-2025", 7))
+        # Their records are of June 2019; August holds none of them.
+        for sheet, month in (("06-2019", 6), ("08-2019", 8))
     ]
     batch.save()
     link_person(
@@ -132,7 +133,7 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     batch.refresh_from_db()
     assert [sheet["fingerprint"] for sheet in batch.configuration.sheets] == [
         "",
-        "",
+        "f" * 64,
     ]
     person = LegacyPerson.objects.get(pk=imported.person_id)
     assert person.reasons == []
@@ -257,7 +258,31 @@ def test_the_person_of_a_record_linked_on_its_own_loses_the_name_too() -> None:
     LegacyPerson.objects.filter(pk=linked.person_id).update(
         reasons=[f"Written as {subject.first_name} K."],
     )
-    version = LegacyPerson.objects.get(pk=linked.person_id).version
+    grouped = LegacyPerson.objects.get(pk=linked.person_id)
+    # Grouped with theirs under the same name, not linked to anyone yet.
+    waiting = legacy_record(source_name=linked.source_name, person=grouped)
+    # Grouped there too, but another student's: theirs to keep.
+    someone_else = student(wksa_id="123-4-913")
+    elsewhere = legacy_record(
+        source_name=linked.source_name,
+        person=grouped,
+        student=someone_else,
+    )
+    # The same month's sheet, read again by a later upload, has a fingerprint
+    # of its own.
+    again = legacy_batch()
+    again.configuration.sheets = [
+        {
+            "name": "06-2019",
+            "cycle_year": 2019,
+            "cycle_month": 6,
+            "records": 1,
+            "fingerprint": "f" * 64,
+            "included": False,
+        },
+    ]
+    again.save()
+    version = LegacyPerson.objects.get(pk=grouped.pk).version
 
     leave(subject)
 
@@ -265,6 +290,12 @@ def test_the_person_of_a_record_linked_on_its_own_loses_the_name_too() -> None:
     assert person.student_id is None
     assert person.reasons == []
     assert person.version == version + 1
+    waiting.refresh_from_db()
+    elsewhere.refresh_from_db()
+    assert waiting.source_name == FORMER_STUDENT_NAME
+    assert elsewhere.source_name == linked.source_name
+    again.refresh_from_db()
+    assert again.configuration.sheets[0]["fingerprint"] == ""
 
 
 def test_a_withdrawn_or_cancelled_grading_in_the_five_years_does_not_count() -> None:

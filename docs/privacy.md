@@ -50,7 +50,8 @@ request reaches is elsewhere:
 - **The student's record.** Deleting a student (their page) erases a record with no grading
   history. A student with history keeps their record while Active or Inactive. After five
   years Inactive they become Left, and their name, date of birth and extra details are erased,
-  with the name their imported records were written with and the fingerprints made from it
+  with the name their imported records were written with (and any record grouped with them
+  under that name that is no other student's) and the fingerprints made from it
   (so importing that workbook again brings its rows back as new); their WKSA ID, ranks, marks and
   outcomes stay, for the school's history and statistics (owner, 2026-12-09). Nobody sets Left
   by hand, so a request to erase a student with history sooner is not met in the app.

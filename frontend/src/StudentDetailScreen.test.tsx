@@ -161,7 +161,7 @@ describe("StudentDetailScreen delete action", () => {
     mockGetStudent.mockResolvedValue({ ...student, can_be_deleted: true });
     mockDeleteStudent.mockRejectedValue(
       new ApiError(
-        "This student has grading history, so their record is kept. They become Left after 5 years inactive.",
+        "This student has grading history, so their record is kept. Once they have been Inactive for 5 years they become Left and their details are erased.",
         400,
       ),
     );

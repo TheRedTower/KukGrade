@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, cast
 
 from drf_spectacular.utils import extend_schema_field
@@ -372,7 +373,9 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             # Blank only once Left, which no request sets.
             "first_name": {"required": True, "allow_blank": False},
             "last_name": {"required": True, "allow_blank": False},
-            "date_of_birth": {"required": True, "allow_null": False},
+            # Null when read back for a student who has left; refused when
+            # sent (validate_date_of_birth).
+            "date_of_birth": {"required": True, "allow_null": True},
         }
         read_only_fields = (
             "id",
@@ -383,6 +386,11 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "age_band_display",
             "created_at",
         )
+
+    def validate_date_of_birth(self, value: date | None) -> date:
+        if value is None:
+            raise serializers.ValidationError("Date of birth is required.")
+        return value
 
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user

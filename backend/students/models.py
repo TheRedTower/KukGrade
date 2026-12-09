@@ -162,7 +162,13 @@ class Student(models.Model):
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
         if self.status == Student.Status.LEFT:
-            if self.first_name or self.last_name or self.date_of_birth:
+            # Never added as Left, nor given details while Left.
+            if (
+                self._state.adding
+                or self.first_name
+                or self.last_name
+                or self.date_of_birth
+            ):
                 errors["status"] = [
                     "A student becomes Left only after "
                     f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",

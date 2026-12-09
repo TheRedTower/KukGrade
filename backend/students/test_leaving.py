@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
+from unittest.mock import patch
 
 import pytest
 from django.core.management import call_command
@@ -14,6 +15,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from audit.models import AuditAction, AuditEvent
+from data_imports.models import ImportBatch
 from data_imports.testing import legacy_record
 from gradings.legacy_person_services import link_person
 from gradings.models import (
@@ -31,6 +33,7 @@ from gradings.testing import (
     student,
     user,
 )
+from students import services
 from students.models import FORMER_STUDENT_NAME, Student, StudentExtraInfo
 from students.services import _years_before, leave_long_inactive_students
 from students.testing import leave
@@ -88,6 +91,11 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     LegacyPerson.objects.filter(pk=imported.person_id).update(
         reasons=[f"Written as {name} K."],
     )
+    version = LegacyPerson.objects.get(pk=imported.person_id).version
+    # A finished import, which is kept as it was but for this erasure.
+    ImportBatch.objects.filter(pk=batch.pk).update(
+        status=ImportBatch.Status.COMMITTED,
+    )
     _inactive_since(subject, YEARS)
 
     assert leave_long_inactive_students() == 1
@@ -113,7 +121,10 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
         "",
         "f" * 64,
     ]
-    assert LegacyPerson.objects.get(pk=imported.person_id).reasons == []
+    person = LegacyPerson.objects.get(pk=imported.person_id)
+    assert person.reasons == []
+    # Changed under anyone deciding on it, so their stale decision is refused.
+    assert person.version == version + 1
     # The ID and the gradings stay, typed text included.
     assert subject.wksa_id == built.student.wksa_id
     assert GradingCandidate.objects.filter(pk=built.pk).exists()
@@ -140,6 +151,28 @@ def test_only_students_inactive_for_five_years_leave() -> None:
         kept.refresh_from_db()
         assert kept.status != Student.Status.LEFT
         assert kept.first_name
+
+
+def test_one_student_who_cannot_leave_does_not_hold_up_the_rest() -> None:
+    first = _inactive_since(student(wksa_id="123-4-907"), YEARS)
+    second = _inactive_since(student(wksa_id="123-4-908"), YEARS)
+    real_leave = services._leave
+
+    def leave_or_fail(student_id: int, cutoff: datetime) -> bool:
+        if student_id == first.pk:
+            raise RuntimeError("refused")
+        return real_leave(student_id, cutoff)
+
+    with (
+        patch.object(services, "_leave", leave_or_fail),
+        pytest.raises(RuntimeError, match="1 student"),
+    ):
+        leave_long_inactive_students()
+
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.status == Student.Status.INACTIVE
+    assert second.status == Student.Status.LEFT
 
 
 def test_a_student_in_an_undecided_grading_waits_for_it() -> None:
@@ -230,8 +263,27 @@ def test_nobody_sets_a_student_left_by_hand() -> None:
 
     assert edited.status_code == 400, edited.json()
     assert "5 years inactive" in edited.json()["error"]["fields"]["status"][0]
+    blank = client.post(
+        "/api/students/",
+        {
+            "wksa_id": "123-4-906",
+            "first_name": "",
+            "last_name": "",
+            "date_of_birth": None,
+            "current_rank": subject.current_rank_id,
+            "status": "LEFT",
+        },
+        format="json",
+    )
+
+    assert edited.status_code == 400, edited.json()
+    assert "5 years inactive" in edited.json()["error"]["fields"]["status"][0]
     assert created.status_code == 400, created.json()
     assert "5 years inactive" in str(created.json())
+    # Not even with no details to erase.
+    assert blank.status_code == 400, blank.json()
+    assert "5 years inactive" in str(blank.json())
+    assert not Student.objects.filter(wksa_id="123-4-906").exists()
     assert Student.objects.get(pk=subject.pk).status == Student.Status.ACTIVE
 
 

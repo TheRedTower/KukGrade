@@ -295,9 +295,12 @@ def create_students(club: Club) -> None:
             status=status,
             actor=club.administrator,
         )
+    # The LEFT rows came last, so they hold the last IDs.
     Student.objects.filter(
-        first_name__in=[first for first, *_ in LEFT],
-        last_name__in=[last for _, last, *_ in LEFT],
+        wksa_id__in=[
+            f"123-4-{index:03d}"
+            for index in range(len(rows) - len(LEFT) + 1, len(rows) + 1)
+        ],
     ).update(status_changed_at=timezone.now() - timedelta(days=6 * 366))
     leave_long_inactive_students()
 

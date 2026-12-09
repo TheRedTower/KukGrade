@@ -7,14 +7,13 @@ from datetime import timedelta
 from django.utils import timezone
 
 from students.models import Student
-from students.services import leave_long_inactive_students
+from students.services import _leave
 
 
 def leave(student: Student) -> Student:
-    """`student` Left the only way there is: six years inactive, then the sweep."""
+    """`student`, and only them, Left the way the sweep does it."""
     Student.objects.filter(pk=student.pk).update(status=Student.Status.INACTIVE)
-    # Six years on, so gradings dated today are long past too.
-    leave_long_inactive_students(now=timezone.now() + timedelta(days=6 * 366))
+    # A cutoff a year ahead, so gradings dated today are already behind it.
+    assert _leave(student.pk, timezone.now() + timedelta(days=366))
     student.refresh_from_db()
-    assert student.status == Student.Status.LEFT
     return student

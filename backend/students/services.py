@@ -7,6 +7,7 @@ thin function per action rather than recording scattered across serializers.
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
+from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User
@@ -34,6 +36,8 @@ from students.models import (
     StudentExtraInfo,
 )
 from syllabus.age import resolve_age_band
+
+logger = logging.getLogger(__name__)
 
 # Registered for another grading between reading and locking: that session
 # is not locked, and locking it now would break the order, so start again.
@@ -544,7 +548,18 @@ def leave_long_inactive_students(now: datetime | None = None) -> int:
         status=Student.Status.INACTIVE,
         status_changed_at__lte=cutoff,
     ).values_list("pk", flat=True)
-    return sum(_leave(pk, cutoff) for pk in list(due))
+    left, failed = 0, 0
+    for pk in list(due):
+        # One who cannot leave must not hold up everyone after them.
+        try:
+            left += _leave(pk, cutoff)
+        except Exception:
+            logger.exception("Student #%s could not be set Left.", pk)
+            failed += 1
+    if failed:
+        msg = f"{left} student(s) set Left; {failed} could not be (see the log)."
+        raise RuntimeError(msg)
+    return left
 
 
 @transaction.atomic
@@ -600,9 +615,17 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
             {**sheet, "fingerprint": ""} if sheet["name"] in sheets[batch.pk] else sheet
             for sheet in batch.configuration.sheets
         ]
-        batch.save(update_fields=["configuration_json", "updated_at"])
+        # A finished import is kept as it was, apart from this erasure.
+        kept.bypass_update(
+            ImportBatch.objects.filter(pk=batch.pk),
+            reason="A student who has left has their name erased (owner, 2026-12-09).",
+            configuration_json=batch.configuration_json,
+        )
     # Why the imported records were grouped quotes the names as written.
-    LegacyPerson.objects.filter(student=locked).update(reasons=[])
+    LegacyPerson.objects.filter(student=locked).update(
+        reasons=[],
+        version=F("version") + 1,
+    )
     record(
         AuditAction.STUDENT_STATUS_CHANGED,
         locked,

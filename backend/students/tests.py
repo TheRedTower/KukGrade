@@ -36,9 +36,6 @@ def student_kwargs(**overrides: object) -> dict[str, object]:
         "current_rank": white_rank(),
     }
     data.update(overrides)
-    if data.get("status") == Student.Status.LEFT:
-        # A student who has left holds no personal details.
-        data.update(first_name="", last_name="", date_of_birth=None)
     return data
 
 
@@ -552,7 +549,7 @@ def test_students_filter_by_several_statuses_a_rank_and_a_search_term() -> None:
         **student_kwargs(wksa_id="123-4-524", first_name="Mina")
     )
     Student.objects.create(**student_kwargs(wksa_id="123-4-525", status="INACTIVE"))
-    Student.objects.create(**student_kwargs(wksa_id="123-4-526", status="LEFT"))
+    leave(Student.objects.create(**student_kwargs(wksa_id="123-4-526")))
     Student.objects.create(**student_kwargs(wksa_id="123-4-527", current_rank=yellow))
     client = auth_client("roster-filters@example.com")
 
@@ -572,8 +569,10 @@ def test_students_who_have_left_are_listed_only_when_asked_for() -> None:
     # Left is the archive: out of the list and its search, nothing erased.
     Student.objects.create(**student_kwargs(wksa_id="123-4-528"))
     Student.objects.create(**student_kwargs(wksa_id="123-4-529", status="INACTIVE"))
-    gone = Student.objects.create(
-        **student_kwargs(wksa_id="123-4-532", status="LEFT", source_import=7),
+    gone = leave(
+        Student.objects.create(
+            **student_kwargs(wksa_id="123-4-532", source_import=7),
+        ),
     )
     client = auth_client("left-archive@example.com")
 
@@ -779,7 +778,7 @@ def test_eligible_for_session_leaves_out_left_and_already_registered_students() 
     other_session = grading_session(title="Another", status="OPEN")
     Student.objects.create(**student_kwargs(wksa_id="123-4-532"))
     Student.objects.create(**student_kwargs(wksa_id="123-4-533", status="INACTIVE"))
-    Student.objects.create(**student_kwargs(wksa_id="123-4-534", status="LEFT"))
+    leave(Student.objects.create(**student_kwargs(wksa_id="123-4-534")))
     registered = Student.objects.create(**student_kwargs(wksa_id="123-4-535"))
     elsewhere = Student.objects.create(**student_kwargs(wksa_id="123-4-536"))
     withdrew = Student.objects.create(**student_kwargs(wksa_id="123-4-537"))

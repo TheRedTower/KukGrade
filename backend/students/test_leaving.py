@@ -23,6 +23,7 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     LegacyPerson,
+    LegacyRecordKind,
     legacy_content_key,
 )
 from gradings.services import apply_candidate_update
@@ -67,7 +68,8 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     subject = built.student
     name = subject.first_name
     StudentExtraInfo.objects.create(student=subject, label="Parent", value="0700")
-    imported = legacy_record(source_name=f"{name} K")
+    # Graded before the five years, so it does not keep them.
+    imported = legacy_record(source_name=f"{name} K", cycle_year=2019)
     assert imported.person_id is not None
     batch = imported.source_batch
     batch.configuration.sheets = [
@@ -96,6 +98,7 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
         source_name=f"{name} Kim",
         source_batch=batch,
         source_sheet="07-2025",
+        cycle_year=2019,
         person=LegacyPerson.objects.get(pk=imported.person_id),
     )
     assert waiting.student_id is None
@@ -208,6 +211,25 @@ def test_a_student_graded_within_the_five_years_has_not_left() -> None:
 
     assert leave_long_inactive_students() == 0
     assert Student.objects.get(pk=built.student_id).status == Student.Status.INACTIVE
+
+
+def test_an_imported_result_in_the_five_years_counts_but_an_absence_not() -> None:
+    today = timezone.localdate()
+    graded = _inactive_since(student(wksa_id="123-4-909"), YEARS)
+    legacy_record(student=graded, cycle_year=today.year, cycle_month=today.month)
+    absent = _inactive_since(student(wksa_id="123-4-910"), YEARS)
+    legacy_record(
+        student=absent,
+        cycle_year=today.year,
+        cycle_month=today.month,
+        record_kind=LegacyRecordKind.DID_NOT_ATTEND,
+        outcome=None,
+    )
+
+    assert leave_long_inactive_students() == 1
+
+    assert Student.objects.get(pk=graded.pk).status == Student.Status.INACTIVE
+    assert Student.objects.get(pk=absent.pk).status == Student.Status.LEFT
 
 
 def test_a_withdrawn_or_cancelled_grading_in_the_five_years_does_not_count() -> None:

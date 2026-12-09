@@ -571,10 +571,33 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
         LegacyGradingRecord,
         LegacyPerson,
         legacy_content_key,
+        legacy_result,
     )
     from gradings.services import unsettled_registrations
 
     locked = lock_student(student_id)
+    # Then their people, then their records: the order every change to the
+    # imported history takes (gradings.legacy_person_services).
+    theirs = Q(student=locked) | Q(person__student=locked)
+    people = set(
+        LegacyPerson.objects.filter(student=locked).values_list("pk", flat=True),
+    ) | set(
+        LegacyGradingRecord.objects.filter(theirs)
+        .exclude(person=None)
+        .values_list("person_id", flat=True),
+    )
+    list(
+        LegacyPerson.objects.select_for_update()
+        .filter(pk__in=people)
+        .order_by("pk")
+        .values_list("pk", flat=True),
+    )
+    imported_records = list(
+        LegacyGradingRecord.objects.select_for_update(of=("self",))
+        .filter(theirs)
+        .order_by("pk"),
+    )
+    since = cutoff.date()
     if (
         locked.status != Student.Status.INACTIVE
         or locked.status_changed_at > cutoff
@@ -583,8 +606,21 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
         # status says; a withdrawal or a cancelled grading proves nothing.
         or GradingCandidate.objects.not_withdrawn()
         .exclude(session__status=GradingSession.Status.CANCELLED)
-        .filter(student=locked, session__grading_date__gt=cutoff.date())
+        .filter(student=locked, session__grading_date__gt=since)
         .exists()
+        # So is one graded since in the imported history; a record with only
+        # its month counts if that month reaches into the five years.
+        or any(
+            not imported.is_void
+            and legacy_result(imported)
+            and (
+                imported.grading_date > since
+                if imported.grading_date
+                else (imported.cycle_year, imported.cycle_month)
+                >= (since.year, since.month)
+            )
+            for imported in imported_records
+        )
     ):
         return False
     before = _snapshot(locked)
@@ -599,9 +635,7 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
     # the old key would give the name back to anyone guessing.
     sheets: dict[int, set[str]] = {}
     # Records waiting to be confirmed are theirs too, through their person.
-    for imported in LegacyGradingRecord.objects.filter(
-        Q(student=locked) | Q(person__student=locked),
-    ):
+    for imported in imported_records:
         imported.source_name = FORMER_STUDENT_NAME
         kept.bypass_update(
             LegacyGradingRecord.objects.filter(pk=imported.pk),

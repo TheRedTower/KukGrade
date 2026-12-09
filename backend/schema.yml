@@ -5451,6 +5451,15 @@ components:
         candidate_id:
           type: integer
           nullable: true
+        syllabus_met_percent:
+          type: integer
+          nullable: true
+          description: For a grading taken as DBN, the share of the syllabus through
+            JKN met, as a whole percentage; null for any other grading.
+        short_of_readiness:
+          type: boolean
+          description: Whether a grading taken as DBN met less of the syllabus than
+            a first national testing needs. A warning, never a block.
       required:
       - age_band
       - age_band_display
@@ -5468,8 +5477,10 @@ components:
       - record_id
       - result_display
       - session_id
+      - short_of_readiness
       - source
       - source_testing_for_rank_text
+      - syllabus_met_percent
       - testing_for_rank_name
     GradingSession:
       type: object
@@ -8605,6 +8616,12 @@ components:
           type: string
           nullable: true
           readOnly: true
+        stripes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'The stripes a DBN has earned: their passed gradings taken
+            as DBN. Null when the student is not DBN.'
         can_be_deleted:
           type: boolean
           readOnly: true
@@ -8646,6 +8663,7 @@ components:
       - next_rank_name
       - previous_wksa_ids
       - status_display
+      - stripes
       - wksa_id
       - wksa_id_can_change
     StudentExtraInfo:
@@ -8738,6 +8756,12 @@ components:
           type: string
           nullable: true
           readOnly: true
+        stripes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'The stripes a DBN has earned: their passed gradings taken
+            as DBN. Null when the student is not DBN.'
         age_band:
           allOf:
           - $ref: '#/components/schemas/AgeBandEnum'
@@ -8774,6 +8798,7 @@ components:
       - next_rank_name
       - status
       - status_display
+      - stripes
       - wksa_id
     StudentRankHistory:
       type: object

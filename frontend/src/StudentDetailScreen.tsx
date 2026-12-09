@@ -31,6 +31,7 @@ import { useChoices } from "./choices";
 import { ResultBadge, StudentStatusBadge } from "./StatusBadge";
 import "./StudentScreens.css";
 import { formatLongDate, formatMonthYear, formatShortDate } from "./dates";
+import { counted } from "./plural";
 import { CheckIcon, LockIcon } from "./Icons";
 import { Button } from "./Button";
 import { cx } from "./cx";
@@ -237,7 +238,12 @@ export function StudentDetailScreen() {
 
               <div>
                 <dt>Current rank</dt>
-                <dd className="cell-rank-highlight item-title">{student.current_rank_name}</dd>
+                <dd className="cell-rank-highlight item-title">
+                  {student.current_rank_name}
+                  {student.stripes !== null ? (
+                    <small className="meta"> · {counted(student.stripes, "stripe", "stripes")}</small>
+                  ) : null}
+                </dd>
               </div>
 
               <div>
@@ -313,9 +319,17 @@ export function StudentDetailScreen() {
                     key: "outcome",
                     header: "Outcome",
                     render: (item) => (
-                      <ResultBadge result={item.outcome} absent={item.attendance_status === "DID_NOT_ATTEND"}>
-                        {item.result_display}
-                      </ResultBadge>
+                      <>
+                        <ResultBadge result={item.outcome} absent={item.attendance_status === "DID_NOT_ATTEND"}>
+                          {item.result_display}
+                        </ResultBadge>
+                        {item.syllabus_met_percent !== null ? (
+                          <small className="grading-history-detail meta">
+                            {item.syllabus_met_percent}% of the syllabus to {item.testing_for_rank_name}
+                            {item.short_of_readiness ? " · not yet ready for a national testing" : ""}
+                          </small>
+                        ) : null}
+                      </>
                     ),
                   },
                   {

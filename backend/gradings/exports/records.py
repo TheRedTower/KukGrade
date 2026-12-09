@@ -307,6 +307,8 @@ def _promotion(candidate: GradingCandidate, outcome: CandidateOutcome | None) ->
     if promotion is not None:
         return f"{promotion.to_rank.name}, from {pdf.day(promotion.effective_date)}"
     if outcome is not None and outcome.final_outcome == CandidateOutcome.Outcome.PASS:
+        if candidate.is_stripe_grading:
+            return "A stripe, not a promotion"
         return "Not promoted yet"
     return "Not promoted"
 

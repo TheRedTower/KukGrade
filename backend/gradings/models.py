@@ -20,6 +20,7 @@ from kukgrade.kept import (
     kept_triggers,
 )
 from kukgrade.modelchecks import changed_since_saved, clean_without_database_checks
+from ranks.models import Rank
 from syllabus.age import resolve_age_band
 from syllabus.models import (
     AgeBand,
@@ -406,6 +407,10 @@ CONDITIONS_BLANK_MESSAGE = (
     "Conditional requirements must be blank for pass or fail outcomes."
 )
 PROMOTION_SAME_RANK_MESSAGE = "Promotion target rank must differ from source rank."
+STRIPE_NOT_PROMOTED_MESSAGE = (
+    "A pass at DBN is a stripe, not a promotion. Promotion to JKN follows the "
+    "national testing."
+)
 VOID_REASON_MESSAGE = "A reason is required to void a record."
 
 
@@ -590,6 +595,12 @@ class GradingCandidate(models.Model):
     @property
     def is_withdrawn(self) -> bool:
         return self.status == GradingCandidateStatus.WITHDRAWN
+
+    @property
+    def is_stripe_grading(self) -> bool:
+        """Taken as DBN: a Pass is a stripe, never a promotion
+        (work/specs/black-belt-testing.md)."""
+        return self.from_rank.category == Rank.Category.BLACK_BELT_CANDIDATE
 
 
 class CandidateAssessmentStatus(models.TextChoices):

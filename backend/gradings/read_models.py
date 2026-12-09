@@ -18,6 +18,7 @@ from django.db.models import (
     Value,
     When,
 )
+from django.db.models.functions import Coalesce
 
 from gradings.assessment_services import assessment_can_complete, holds_final_decision
 from gradings.models import (
@@ -103,7 +104,10 @@ def candidate_next_action(
     if assessment.status != CandidateAssessment.Status.COMPLETED:
         return CandidateNextAction.START_ASSESSMENT
     if outcome is not None and finalised:
-        if outcome.final_outcome == CandidateOutcome.Outcome.PASS:
+        if (
+            outcome.final_outcome == CandidateOutcome.Outcome.PASS
+            and not candidate.is_stripe_grading
+        ):
             return CandidateNextAction.PROMOTION_LEDGER
         return CandidateNextAction.VIEW_DECISION
     if outcome is not None and outcome.status == CandidateOutcome.Status.PROPOSED:
@@ -178,6 +182,30 @@ def with_next_rank(students: QuerySet[Student]) -> QuerySet[Student]:
     )
 
 
+# The share of the cumulative syllabus through JKN a DBN must meet before
+# their first national testing (owner, 2026-12-09: a warning, never a block;
+# work/specs/black-belt-testing.md).
+READINESS_PERCENT = 75
+
+
+def with_stripes(students: QuerySet[Student]) -> QuerySet[Student]:
+    """Annotate `stripes`: the passed gradings each student took as DBN - a
+    stripe each, never a promotion."""
+    passes = (
+        GradingCandidate.objects.filter(
+            student=OuterRef("pk"),
+            from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
+            outcome__status=CandidateOutcome.Status.FINALISED,
+            outcome__final_outcome=CandidateOutcome.Outcome.PASS,
+        )
+        .order_by()
+        .values("student")
+        .annotate(count=Count("pk"))
+        .values("count")
+    )
+    return students.annotate(stripes=Coalesce(Subquery(passes), 0))
+
+
 class OverallAssessmentSummary(TypedDict):
     total: int
     required: int
@@ -227,6 +255,10 @@ class GradingHistoryItem(TypedDict):
     age_band_display: str
     session_id: int | None
     candidate_id: int | None
+    # A grading taken as DBN: the share of its items met, and whether that is
+    # short of READINESS_PERCENT. None and False on any other grading.
+    syllabus_met_percent: int | None
+    short_of_readiness: bool
 
 
 class StudentGradingHistory(TypedDict):
@@ -254,17 +286,36 @@ def unified_student_grading_history(student: Student) -> StudentGradingHistory:
     """
     dated_items: list[tuple[date, GradingHistoryItem]] = []
 
-    finalised_outcomes = CandidateOutcome.objects.filter(
-        candidate__student=student,
-        status=CandidateOutcome.Status.FINALISED,
-    ).select_related(
-        "candidate__session",
-        "candidate__testing_for_rank",
-        "candidate__from_rank",
+    finalised_outcomes = (
+        CandidateOutcome.objects.filter(
+            candidate__student=student,
+            status=CandidateOutcome.Status.FINALISED,
+        )
+        .select_related(
+            "candidate__session",
+            "candidate__testing_for_rank",
+            "candidate__from_rank",
+        )
+        .annotate(
+            items_total=Count("candidate__assessment__items"),
+            items_met=Count(
+                "candidate__assessment__items",
+                filter=Q(
+                    candidate__assessment__items__result=CandidateAssessmentItem.Result.MET
+                ),
+            ),
+        )
     )
     for outcome in finalised_outcomes:
         session = outcome.candidate.session
         testing_for_rank = outcome.candidate.testing_for_rank
+        percent = (
+            outcome.items_met * 100 // outcome.items_total  # type: ignore[attr-defined]
+            if outcome.candidate.from_rank.category
+            == Rank.Category.BLACK_BELT_CANDIDATE
+            and outcome.items_total  # type: ignore[attr-defined]
+            else None
+        )
         native_item: GradingHistoryItem = {
             "source": GradingHistorySource.KUKGRADE,
             "record_id": outcome.pk,
@@ -284,6 +335,8 @@ def unified_student_grading_history(student: Student) -> StudentGradingHistory:
             "age_band_display": outcome.candidate.get_age_band_display(),
             "session_id": session.pk,
             "candidate_id": outcome.candidate.pk,
+            "syllabus_met_percent": percent,
+            "short_of_readiness": percent is not None and percent < READINESS_PERCENT,
         }
         dated_items.append((session.grading_date, native_item))
 
@@ -318,6 +371,8 @@ def unified_student_grading_history(student: Student) -> StudentGradingHistory:
             "age_band_display": "",
             "session_id": None,
             "candidate_id": None,
+            "syllabus_met_percent": None,
+            "short_of_readiness": False,
         }
         dated_items.append((sort_date, legacy_item))
 

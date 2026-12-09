@@ -160,7 +160,7 @@ def _promoted(candidate: GradingCandidate) -> str:
     if final is None:
         return "—"
     if final == CandidateOutcome.Outcome.PASS:
-        return "Not promoted yet"
+        return "A stripe" if candidate.is_stripe_grading else "Not promoted yet"
     return "Not promoted"
 
 
@@ -226,16 +226,18 @@ def _passes(
 ) -> list[Flowable]:
     """How many passed to each rank, lowest first, every rank on its own;
     then the decisions that are not passes, so the counts add up."""
+    passes = [c for c in graded if _final(c) == CandidateOutcome.Outcome.PASS]
     passed: Counter[Rank] = Counter(
-        candidate.testing_for_rank
-        for candidate in graded
-        if _final(candidate) == CandidateOutcome.Outcome.PASS
+        c.testing_for_rank for c in passes if not c.is_stripe_grading
     )
+    stripes = sum(c.is_stripe_grading for c in passes)
     lines: list[Flowable] = [
         pdf.paragraph(f"{rank.name}: {count}", pdf.SMALL)
         for rank, count in sorted(passed.items(), key=lambda pair: pair[0].order)
     ]
-    lines.append(pdf.bold(f"Total: {sum(passed.values())}", pdf.SMALL))
+    if stripes:
+        lines.append(pdf.paragraph(f"A stripe at DBN: {stripes}", pdf.SMALL))
+    lines.append(pdf.bold(f"Total: {len(passes)}", pdf.SMALL))
     finals = Counter(_final(candidate) for candidate in graded)
     others = [
         f"{label} {finals[value]}"

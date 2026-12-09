@@ -20,8 +20,10 @@ from gradings.read_models import (
     StudentGradingHistory,
     StudentRankTimeline,
     with_next_rank,
+    with_stripes,
 )
 from kukgrade.serializers import ModelSerializer
+from ranks.models import Rank
 from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
 from students.services import student_deletion_blocker
@@ -105,6 +107,19 @@ class GradingHistoryItemSerializer(serializers.Serializer[GradingHistoryItem]):
     age_band_display = serializers.CharField(allow_blank=True)
     session_id = serializers.IntegerField(allow_null=True)
     candidate_id = serializers.IntegerField(allow_null=True)
+    syllabus_met_percent = serializers.IntegerField(
+        allow_null=True,
+        help_text=(
+            "For a grading taken as DBN, the share of the syllabus through JKN "
+            "met, as a whole percentage; null for any other grading."
+        ),
+    )
+    short_of_readiness = serializers.BooleanField(
+        help_text=(
+            "Whether a grading taken as DBN met less of the syllabus than a "
+            "first national testing needs. A warning, never a block."
+        ),
+    )
 
     def get_result_display(self, item: GradingHistoryItem) -> str:
         if item["attendance_status"] == LegacyAttendance.DID_NOT_ATTEND:
@@ -166,7 +181,30 @@ class NextRankFields(serializers.Serializer):
         return None if found is None else found[1]
 
 
-class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
+class StripeFields(serializers.Serializer):
+    """A DBN's stripes: each passed grading taken as DBN
+    (gradings.read_models.with_stripes). Null for any other rank."""
+
+    stripes = serializers.SerializerMethodField(
+        help_text=(
+            "The stripes a DBN has earned: their passed gradings taken as DBN. "
+            "Null when the student is not DBN."
+        ),
+    )
+
+    def get_stripes(self, obj: Student) -> int | None:
+        if obj.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE:
+            return None
+        # A record just saved was not loaded through the annotated queryset.
+        loaded = (
+            obj
+            if hasattr(obj, "stripes")
+            else with_stripes(Student.objects.filter(pk=obj.pk)).get()
+        )
+        return int(loaded.stripes)  # type: ignore[attr-defined]
+
+
+class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     """The list representation. Deliberately excludes date of birth.
 
     Date of birth is the most sensitive field held, on people who may be
@@ -217,6 +255,7 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
             "can_be_graded",
             "next_rank",
             "next_rank_name",
+            "stripes",
             "age_band",
             "age_band_display",
             "current_grading",
@@ -255,7 +294,7 @@ class StudentExtraInfoSerializer(ModelSerializer[StudentExtraInfo]):
         read_only_fields = fields
 
 
-class StudentSerializer(NextRankFields, ModelSerializer[Student]):
+class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     """Detail, create and update.
 
     One serializer rather than three: create and update share every field,
@@ -316,6 +355,7 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "can_be_graded",
             "next_rank",
             "next_rank_name",
+            "stripes",
             "can_be_deleted",
             "deletion_blocked_by",
             "age_band_display",

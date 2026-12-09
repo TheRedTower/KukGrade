@@ -26,6 +26,8 @@ from data_imports.mappings import STANDARD_TEMPLATE_HEADERS, suggest_column_mapp
 from data_imports.models import ImportBatch
 from data_imports.parsers import UnsupportedImportFileError, load_tabular_dataset
 from data_imports.services import (
+    LEFT_NOT_IMPORTED,
+    RETURNING_STUDENT_MESSAGE,
     cancel_import_batch,
     commit_student_import,
     create_import_batch,
@@ -43,6 +45,7 @@ from ranks.matching import active_rank_lookup
 from ranks.models import Rank
 from students.models import Student
 from students.services import create_student, create_students
+from students.testing import leave
 
 pytestmark = pytest.mark.django_db
 
@@ -309,6 +312,22 @@ def test_preview_flags_existing_wksa_id_as_skip_existing_and_never_updates() -> 
     assert row.outcome == "SKIP_EXISTING"
 
 
+def test_a_row_for_a_student_who_left_points_to_reinstating_them() -> None:
+    leave(
+        Student.objects.create(
+            wksa_id="123-4-500",
+            first_name="Gone",
+            last_name="Student",
+            date_of_birth=timezone.localdate().replace(year=2010),
+            current_rank=rank("YELLOW"),
+        ),
+    )
+    batch = upload_batch(content=student_workbook([CLEAN_ROW]))
+    row = check_roster(batch, column_mapping=STANDARD_MAPPING).rows[0]
+    assert row.outcome == "SKIP_EXISTING"
+    assert row.issues == [RETURNING_STUDENT_MESSAGE]
+
+
 def test_preview_flags_duplicate_wksa_id_within_file() -> None:
     batch = upload_batch(content=student_workbook([CLEAN_ROW, CLEAN_ROW]))
     preview = check_roster(batch, column_mapping=STANDARD_MAPPING)
@@ -381,7 +400,8 @@ PARITY_CASES = {
         {"date_of_birth": "31/31/2012"},
         "Date of birth '31/31/2012' is not a valid date.",
     ),
-    "status in lower case": ({"status": "left"}, None),
+    "status in lower case": ({"status": "inactive"}, None),
+    "added as left": ({"status": "Left"}, LEFT_NOT_IMPORTED),
     "unrecognised status": ({"status": "GONE"}, "Status 'GONE' is not recognised."),
     "unknown rank": (
         {"current_rank": "Purple"},

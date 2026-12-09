@@ -40,7 +40,6 @@ LABELS: dict[str, str] = {
     "superuser": "Full admin site access",
     "temporary_password_expires_at": "Temporary password expires",
     "kept_for_their_records": "Kept for what they recorded",
-    "kept_for_their_history": "Kept for their grading history",
     "testing_for_rank": "Testing for",
     "withdrawal_reason": "Reason for withdrawing",
     "withdrawal_note": "Withdrawal note",

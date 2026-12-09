@@ -50,11 +50,10 @@ from gradings.models import (
 )
 from kukgrade import kept
 from ranks.matching import active_rank_lookup
-from students.models import STUDENT_DELETED_MESSAGE
+from students.models import STUDENT_LEFT_MESSAGE, Student
 
 if TYPE_CHECKING:
     from accounts.models import User
-    from students.models import Student
 
 
 PERSON_GONE_MESSAGE = "This person no longer exists."
@@ -205,10 +204,10 @@ def _prepare_link(
     ):
         # Linked there already, every record with them: nothing to record.
         return None
-    if student.deleted_at is not None:
-        # A deleted student keeps the records already theirs, but their
-        # record is closed: nothing new is linked to it.
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
+    if student.status == Student.Status.LEFT:
+        # Their records keep them, but a record written with their name is
+        # never linked to an erased student.
+        raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     if not replace and any(r.student_id not in (None, student.pk) for r in records):
         raise ValidationError({"student": [LINKED_ELSEWHERE_MESSAGE]})
     return _Link(person, student, records)

@@ -119,9 +119,17 @@ marked as made-up data. A file that has left the app is the school's to keep saf
 ## Students
 
 - Records with name, date of birth, current rank and grade, status and ID.
-- Status is **Active**, **Inactive** (a temporary break; blocks nothing) or
-  **Left** (blocks registering for a grading). Both are reversible and history is
-  always kept. Missing a grading never marks a student as having left.
+- Status is **Active**, **Inactive** (a break of any length; blocks nothing) or **Left**.
+  Staff set Active and Inactive. Nobody sets Left by hand, and no import adds a student as
+  Left: a student becomes Left after **5 years Inactive**, checked every hour, once any
+  grading they are in has reached its result and they took no grading in those 5 years. Leaving erases their name, date of birth
+  and extra details (and the name their imported records were written with), and keeps
+  their WKSA ID, ranks, gradings, marks and what was typed about them, so their history
+  still counts. A student who has left is out of the student list unless the Left status is
+  chosen (an import's results still show everyone it added), shows as "Former student",
+  cannot be registered or changed, and is reinstated by entering their details again, which
+  makes them active under the same ID. Any status change restarts the five years. Missing a
+  grading never marks a student as having left.
 - IDs follow the school's pattern (such as `123-4-150`, set with `KUKGRADE_SCHOOL_PREFIX`)
   or the national black belt ID format (`A-12345`). Old IDs are remembered and never reused.
 - A student's page shows their rank history and a single timeline of every grading,
@@ -130,7 +138,7 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   to its assessment. An imported grading's outcome reads as the recommendation it was
   ("Recommended: Pass").
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
-- A withdrawn candidate whose student has since left cannot be reinstated until the student is set back to active or inactive, as a new registration would be refused.
+- A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
 - A student's rank cannot be edited while they are registered for a grading that has not reached its result: withdraw them first.
 - Search by name, ID (current or previous, with or without its hyphens), rank or status; filter by rank and status. See [Search](#search).
 
@@ -313,13 +321,10 @@ Notes:
   accounts, but deletes none: an account is deleted in KukGrade.
 - User-management events in the audit log are visible to administrators only.
 - Deleting never erases a recorded decision, and is itself audited.
-  - _A student_ is never deleted before their final decision: while any grading they are
-    in has not reached it (a Pass waits for its promotion), the student page names that
-    grading and offers no delete, and a delete asked for anyway is refused. Once it has, or once they are taken out, they can be
-    deleted: they leave the student list and searches, cannot be registered, and their
-    record is closed to changes, but it is kept, so every past grading, mark, decision and
-    promotion still shows who it was. Only a record with no grading history at all (added
-    by mistake, twice, or for testing) is erased, and its WKSA IDs are never given out again.
+  - _A student_ is deleted only when nothing is recorded for them (added by mistake, twice,
+    or for testing): the record is erased and its WKSA IDs are never given out again. A
+    student with any grading, promotion or imported record is kept, and becomes Left after
+    five years inactive (see [Students](#students)).
   - _A staff account_ that recorded anything is closed rather than erased: it can no longer
     sign in, leaves the staff list, and its email cannot be reused, while every comment,
     mark, proposal and decision keeps its name. One that recorded nothing is erased.

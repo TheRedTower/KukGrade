@@ -44,6 +44,7 @@ from gradings.models import (
 )
 from gradings.testing import rank, student
 from students.models import Student
+from students.testing import leave
 
 pytestmark = pytest.mark.django_db
 
@@ -237,10 +238,10 @@ def test_a_linked_person_is_reopened_before_being_linked_elsewhere() -> None:
         leave_for_later(person.pk, version=2, actor=admin())
 
 
-def test_a_deleted_student_is_not_linked_to() -> None:
+def test_a_student_who_has_left_is_not_linked_to() -> None:
+    # Their name is erased; records written with it are never joined to them.
     person, ada_park = ada()
-    Student.objects.filter(pk=ada_park.pk).update(deleted_at="2026-11-01T00:00Z")
-    ada_park.refresh_from_db()
+    leave(ada_park)
 
     with pytest.raises(ValidationError) as refused:
         link_person(person.pk, ada_park, version=1, actor=admin())

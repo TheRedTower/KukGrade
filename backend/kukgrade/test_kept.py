@@ -49,6 +49,7 @@ ALLOWED = {
     "gradings/assessment_services.py": "a deleted assessment's proposal",
     "gradings/legacy_person_services.py": "who an imported record is about",
     "gradings/services.py": "a deleted session's proposals",
+    "students/services.py": "the name a student who has left was imported with",
 }
 BYPASSES = {"bypass_update", "bypass_delete", "bypassing"}
 

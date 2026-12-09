@@ -3053,7 +3053,9 @@ paths:
       - name: status
         required: false
         in: query
-        description: Comma-separated; one of ACTIVE, INACTIVE, LEFT.
+        description: Students who have left are listed only when asked for here, or
+          when listing one import's students. Comma-separated; one of ACTIVE, INACTIVE,
+          LEFT.
         schema:
           type: string
       tags:
@@ -7998,15 +8000,14 @@ components:
           maxLength: 32
         first_name:
           type: string
-          minLength: 1
           maxLength: 150
         last_name:
           type: string
-          minLength: 1
           maxLength: 150
         date_of_birth:
           type: string
           format: date
+          nullable: true
         current_rank:
           type: integer
         status:
@@ -8579,9 +8580,14 @@ components:
         last_name:
           type: string
           maxLength: 150
+        full_name:
+          type: string
+          readOnly: true
+          description: Their name, or "Former student" once it is erased.
         date_of_birth:
           type: string
           format: date
+          nullable: true
         current_rank:
           type: integer
         current_rank_name:
@@ -8591,6 +8597,10 @@ components:
           $ref: '#/components/schemas/StudentStatusEnum'
         status_display:
           type: string
+          readOnly: true
+        status_changed_at:
+          type: string
+          format: date-time
           readOnly: true
         can_be_graded:
           type: boolean
@@ -8608,22 +8618,12 @@ components:
         can_be_deleted:
           type: boolean
           readOnly: true
-          description: 'Whether the viewer may delete this student now: they may delete
-            students, and no grading the student is in is waiting for its final decision.'
-        deletion_blocked_by:
-          type: string
-          nullable: true
-          readOnly: true
-          description: Why the student cannot be deleted yet, naming the grading that
-            waits for its decision; null when nothing stands in the way.
+          description: 'Whether the viewer may delete this student: they may delete
+            students, and nothing is recorded for the student (no grading, promotion
+            or imported record).'
         age_band_display:
           type: string
           readOnly: true
-        deleted_at:
-          type: string
-          format: date-time
-          readOnly: true
-          nullable: true
         created_at:
           type: string
           format: date-time
@@ -8636,15 +8636,15 @@ components:
       - current_rank
       - current_rank_name
       - date_of_birth
-      - deleted_at
-      - deletion_blocked_by
       - extra_information
       - first_name
+      - full_name
       - id
       - last_name
       - next_rank
       - next_rank_name
       - previous_wksa_ids
+      - status_changed_at
       - status_display
       - wksa_id
       - wksa_id_can_change
@@ -8709,6 +8709,10 @@ components:
         last_name:
           type: string
           readOnly: true
+        full_name:
+          type: string
+          readOnly: true
+          description: Their name, or "Former student" once it is erased.
         current_rank:
           type: integer
           readOnly: true
@@ -8739,16 +8743,18 @@ components:
           nullable: true
           readOnly: true
         age_band:
-          allOf:
-          - $ref: '#/components/schemas/AgeBandEnum'
           readOnly: true
+          nullable: true
           description: |-
-            On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
+            On the session's grading date when the list is filtered by eligible_for_session, otherwise today. Null for a student who has left: their date of birth is erased.
 
             * `AGE_8_AND_UNDER` - 8 and under
             * `AGE_9_TO_12` - 9-12
             * `AGE_13_TO_17` - 13-17
             * `AGE_18_AND_OVER` - 18+
+          oneOf:
+          - $ref: '#/components/schemas/AgeBandEnum'
+          - $ref: '#/components/schemas/NullEnum'
         age_band_display:
           type: string
           readOnly: true
@@ -8768,6 +8774,7 @@ components:
       - current_rank_code
       - current_rank_name
       - first_name
+      - full_name
       - id
       - last_name
       - next_rank
@@ -8803,15 +8810,14 @@ components:
           maxLength: 32
         first_name:
           type: string
-          minLength: 1
           maxLength: 150
         last_name:
           type: string
-          minLength: 1
           maxLength: 150
         date_of_birth:
           type: string
           format: date
+          nullable: true
         current_rank:
           type: integer
         status:

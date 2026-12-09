@@ -317,6 +317,7 @@ describe("App authentication", () => {
             wksa_id: "UK-1001",
             first_name: name,
             last_name: "Student",
+            full_name: `${name} Student`,
             current_rank: 1,
             current_rank_code: "W",
             current_rank_name: "White Belt",

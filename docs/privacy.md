@@ -11,8 +11,8 @@ outcomes are all personal data, so the permanent audit log is kept free of perso
 - A change to a student records **which fields changed** (`changed_fields`), never a
   name or a date of birth. Rank and status values are kept; they are not identifying.
 - The audit screen and the overview show the student's **current name beside the event**,
-  read when the page loads. It is blank once a student with no history has been erased (a
-  deleted student with history keeps their record, so their name still shows). Correcting a
+  read when the page loads. It is blank once a student with no history has been erased, or once a
+  student has left and their name with it. Correcting a
   student's name therefore corrects every screen at once.
 - **Nothing typed is copied.** Notes, reasons and conditions (an assessment's overall
   notes, item comments, the reason for changing a mark, a proposal's notes, a Conditional
@@ -48,11 +48,14 @@ The audit log holds nothing to erase: no name, date of birth or typed text. What
 request reaches is elsewhere:
 
 - **The student's record.** Deleting a student (their page) erases a record with no grading
-  history. Once they have been in a grading the record is kept, name and date of birth
-  included, so their past gradings still show who it was (owner, 2026-11-07); a request for a
-  student with history is therefore not met by deleting them.
+  history. A student with history keeps their record while Active or Inactive. After five
+  years Inactive they become Left, and their name, date of birth and extra details are erased,
+  with the name their imported records were written with and the fingerprints made from it
+  (so importing that workbook again brings its rows back as new); their WKSA ID, ranks, marks and
+  outcomes stay, for the school's history and statistics (owner, 2026-12-09). Nobody sets Left
+  by hand, so a request to erase a student with history sooner is not met in the app.
 - **What was typed about them** on their gradings (comments, reasons and notes) is kept with
-  that history.
+  that history, even after they leave (owner, 2026-12-09).
 - **Backups** taken before the erasure must be expired or replaced under your own retention
   rules, and **printed and downloaded files** are the school's (above).
 - How long audit events are kept is not decided yet; see the [roadmap](roadmap.md).

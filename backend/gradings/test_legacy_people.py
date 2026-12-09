@@ -249,13 +249,14 @@ def test_a_voided_record_cannot_be_linked_unlinked_or_given_a_rank() -> None:
             change()
 
 
-def test_a_student_with_a_voided_record_can_still_be_deleted() -> None:
+def test_a_student_with_a_voided_record_is_kept() -> None:
     tom = student("Tom", "Wood")
     record = legacy_record(source_name="Tom W", student=tom)
     void_legacy_record(record, reason="Entered twice", actor=admin())
 
     # The record is history, so Tom's record is kept with it.
-    assert delete_student(tom, admin()) is False
+    with pytest.raises(ValidationError, match="grading history"):
+        delete_student(tom, admin())
 
     record.refresh_from_db()
     assert record.student_id == tom.pk
@@ -361,7 +362,7 @@ def test_a_link_made_while_the_student_is_deleted_waits_then_is_refused() -> Non
         pause_first_at="students.services.record",
     )
 
-    assert deleted is True
+    assert not isinstance(deleted, Exception), deleted
     assert isinstance(linked, ValidationError), linked
     record.refresh_from_db()
     assert record.student_id is None

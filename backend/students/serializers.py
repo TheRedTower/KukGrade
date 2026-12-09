@@ -24,7 +24,7 @@ from gradings.read_models import (
 from kukgrade.serializers import ModelSerializer
 from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
-from students.services import student_deletion_blocker
+from students.services import student_has_history
 from syllabus.models import AgeBand
 
 UNRESOLVED_RESULT = "Unresolved"
@@ -189,10 +189,16 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
         choices=AgeBand.choices,
         source="age_band_on_date",
         read_only=True,
+        allow_null=True,
         help_text=(
             "On the session's grading date when the list is filtered by "
-            "eligible_for_session, otherwise today."
+            "eligible_for_session, otherwise today. Null for a student who "
+            "has left: their date of birth is erased."
         ),
+    )
+    full_name = serializers.CharField(
+        read_only=True,
+        help_text='Their name, or "Former student" once it is erased.',
     )
     age_band_display = serializers.SerializerMethodField()
     current_grading = serializers.SerializerMethodField(
@@ -209,6 +215,7 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
             "wksa_id",
             "first_name",
             "last_name",
+            "full_name",
             "current_rank",
             "current_rank_code",
             "current_rank_name",
@@ -238,7 +245,8 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
         }
 
     def get_age_band_display(self, obj: Student) -> str:
-        return AgeBand(obj.age_band_on_date).label  # type: ignore[attr-defined]
+        band = obj.age_band_on_date  # type: ignore[attr-defined]
+        return AgeBand(band).label if band else ""
 
 
 class PreviousWksaIdSerializer(ModelSerializer[PreviousWksaId]):
@@ -278,17 +286,15 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "belt ID is still to come. Either form can be corrected."
         ),
     )
+    full_name = serializers.CharField(
+        read_only=True,
+        help_text='Their name, or "Former student" once it is erased.',
+    )
     can_be_deleted = serializers.SerializerMethodField(
         help_text=(
-            "Whether the viewer may delete this student now: they may delete "
-            "students, and no grading the student is in is waiting for its "
-            "final decision."
-        ),
-    )
-    deletion_blocked_by = serializers.SerializerMethodField(
-        help_text=(
-            "Why the student cannot be deleted yet, naming the grading that "
-            "waits for its decision; null when nothing stands in the way."
+            "Whether the viewer may delete this student: they may delete "
+            "students, and nothing is recorded for the student (no grading, "
+            "promotion or imported record)."
         ),
     )
     previous_wksa_ids = PreviousWksaIdSerializer(many=True, read_only=True)
@@ -308,45 +314,37 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "extra_information",
             "first_name",
             "last_name",
+            "full_name",
             "date_of_birth",
             "current_rank",
             "current_rank_name",
             "status",
             "status_display",
+            "status_changed_at",
             "can_be_graded",
             "next_rank",
             "next_rank_name",
             "can_be_deleted",
-            "deletion_blocked_by",
             "age_band_display",
-            "deleted_at",
             "created_at",
         )
+        extra_kwargs = {
+            field: {"required": True}
+            for field in ("first_name", "last_name", "date_of_birth")
+        }
         read_only_fields = (
             "id",
             "current_rank_name",
             "status_display",
+            "status_changed_at",
             "can_be_graded",
             "age_band_display",
-            "deleted_at",
             "created_at",
         )
 
-    def get_deletion_blocked_by(self, obj: Student) -> str | None:
-        # Asked by both fields; read once per record.
-        if not hasattr(obj, "_deletion_blocker"):
-            obj._deletion_blocker = (  # type: ignore[attr-defined]
-                None if obj.deleted_at is not None else student_deletion_blocker(obj)
-            )
-        return obj._deletion_blocker  # type: ignore[attr-defined,no-any-return]
-
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user
-        return (
-            obj.deleted_at is None
-            and user.has_perm(DELETE_STUDENT_PERMISSION)
-            and self.get_deletion_blocked_by(obj) is None
-        )
+        return user.has_perm(DELETE_STUDENT_PERMISSION) and not student_has_history(obj)
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:
         return wksa_ids.can_change(obj.wksa_id)

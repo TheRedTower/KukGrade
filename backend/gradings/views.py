@@ -1402,7 +1402,7 @@ class HistoricalPersonViewSet(
         # students, not of the people this view lists.
         found = self.filter_queryset(
             with_age_band_on(  # type: ignore[arg-type]
-                Student.objects.filter(deleted_at__isnull=True)
+                Student.objects.exclude(status=Student.Status.LEFT)
                 .select_related("current_rank")
                 .order_by("last_name", "first_name", "wksa_id"),
                 timezone.localdate(),

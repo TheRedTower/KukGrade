@@ -626,6 +626,9 @@ def awaiting_decision(club: Club) -> GradingSession:
             "BLUE",
             "RED_STRIPE",
             "RED",
+            # pick() takes the lowest pk: the student promoted to DBN at Winter, so a
+            # Pass here is their first stripe (the demo tests check they have none yet).
+            "DAHN_BO",
             "BROWN",
         ],
     )
@@ -640,7 +643,7 @@ def awaiting_decision(club: Club) -> GradingSession:
     )
     assessments = assessments[:-1]
     transition_grading_session(session, Status.OPEN, club.instructor)
-    assess_fully(assessments, club, [0, 0, 5, 0, 1, 0, 8])
+    assess_fully(assessments, club, [0, 0, 5, 0, 1, 0, 8, 1])
     transition_grading_session(session, Status.LOCKED, club.master)
     decide(
         candidates,
@@ -652,6 +655,8 @@ def awaiting_decision(club: Club) -> GradingSession:
             Decision(Verdict.CONDITIONAL),
             Decision(None),
             Decision(None),
+            # Recommended a Pass: the Master's decision makes it a stripe.
+            Decision(Verdict.PASS),
         ],
         club,
     )

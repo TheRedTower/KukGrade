@@ -326,6 +326,7 @@ describe("App authentication", () => {
             can_be_graded: true,
             next_rank: null,
             next_rank_name: null,
+            stripes: null,
             age_band: "AGE_18_AND_OVER",
             age_band_display: "18+",
           },

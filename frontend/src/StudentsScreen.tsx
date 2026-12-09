@@ -193,7 +193,14 @@ export function StudentsScreen() {
                 {
                   key: "rank",
                   header: "Current rank",
-                  render: (student) => student.current_rank_name || student.current_rank_code,
+                  render: (student) => (
+                    <>
+                      {student.current_rank_name || student.current_rank_code}
+                      {student.stripes !== null ? (
+                        <small className="meta"> · {counted(student.stripes, "stripe", "stripes")}</small>
+                      ) : null}
+                    </>
+                  ),
                 },
                 {
                   key: "status",

@@ -52,6 +52,15 @@ Want something here, or something that is missing? Open an
 
 ## Planned
 
+- [ ] **Black belt testing** (DBN to JKN, owner 2026-12-09). DBN stripes and the readiness
+      percentage are in place. Still to come: recording national testings (date, place, pass or
+      fail); the testing cycle, which starts only at a passed national and counts one test a
+      quarter, six to eight for JKN; one tracker per candidate showing the tests counted, the
+      latest percentage against its target (75%, then 95% before being put forward, a warning
+      only) and how long the cycle has run; and the promotion to JKN with the black belt ID.
+      Every grading assesses the cumulative syllabus, black belt ones included; the ranks above
+      JKN follow once their charts are entered.
+
 - [ ] **Optional email** (via [Resend](https://resend.com)): welcome, password-reset and
       password-changed messages, and forgotten-password recovery. KukGrade works fully without
       email and always will; this is an enhancement. The design is settled: email is
@@ -83,15 +92,6 @@ Want something here, or something that is missing? Open an
 
 ## Needs a decision first
 
-- **Black belt syllabus.** The app holds the syllabus up to Jo Kyo Nim. The charts for the
-  ranks above it (Kyo Sa Nim and up) are not included; a school that needs them can enter them
-  as syllabus data. Until then those ranks are kept out of the syllabus screen and the
-  grading flow, and appear again by themselves once their syllabus is recorded. To decide: whether a black belt grading assesses its own chart on top of the
-  cumulative lower ranks, as every grading does today.
-- **Black belt testing.** Black belt candidates register and pay the national association, then
-  must sit a minimum number of gradings (six for Jo Kyo Nim, more above) before a final national
-  testing. What KukGrade should model of this (registration, the count, national testings as
-  sessions or as outside events) is not yet decided.
 - **Offline use.** Whether grading must work without a connection, and how conflicts are
   resolved when it reconnects, before any PWA or local-storage work.
 - **Explicit syllabus versions.** Copying requirement text into every assessment already keeps

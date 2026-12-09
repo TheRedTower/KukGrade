@@ -30,6 +30,7 @@ from gradings.models import (
     CONDITIONS_BLANK_MESSAGE,
     CONDITIONS_REQUIRED_MESSAGE,
     PROMOTION_SAME_RANK_MESSAGE,
+    STRIPE_NOT_PROMOTED_MESSAGE,
     CandidateAssessment,
     CandidateOutcome,
     GradingCandidate,
@@ -473,6 +474,8 @@ def validate_promotion_eligibility(
         )
     if outcome.final_outcome != CandidateOutcome.Outcome.PASS:
         raise ValidationError({"final_outcome": ["Only a pass can be promoted."]})
+    if candidate.is_stripe_grading:
+        raise ValidationError({"candidate": [STRIPE_NOT_PROMOTED_MESSAGE]})
     if candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": ["Withdrawn candidates cannot be promoted."]},
@@ -534,7 +537,12 @@ def validate_promotion_eligibility(
 def promotion_eligibility_for_session(session_id: int) -> list[dict[str, object]]:
     """Use command-time policy for the ledger, with bounded query count."""
     candidates = GradingCandidate.objects.filter(session_id=session_id).select_related(
-        "session", "student__current_rank", "testing_for_rank", "assessment", "outcome"
+        "session",
+        "student__current_rank",
+        "from_rank",
+        "testing_for_rank",
+        "assessment",
+        "outcome",
     )
     promoted = list(
         Promotion.objects.filter(grading_candidate__session_id=session_id).values_list(

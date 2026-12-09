@@ -623,13 +623,15 @@ def unsettled_registrations() -> QuerySet[GradingCandidate]:
     """Registrations whose grading has not reached its result yet.
 
     Settled means withdrawn, in a cancelled session, or with a finalised
-    outcome that is a Fail or Conditional, or a Pass already promoted. Until
-    then the student's next rank is not known, so a second registration
+    outcome that is a Fail or Conditional, a Pass already promoted, or a Pass
+    taken as DBN - a stripe, not a rank (work/specs/black-belt-testing.md).
+    Until then the student's next rank is not known, so a second registration
     would test them for a rank they may already hold.
     """
     settled_by_outcome = Q(outcome__status=CandidateOutcome.Status.FINALISED) & (
         ~Q(outcome__final_outcome=CandidateOutcome.Outcome.PASS)
         | Q(promotion__isnull=False)
+        | Q(from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE)
     )
     return (
         GradingCandidate.objects.not_withdrawn()

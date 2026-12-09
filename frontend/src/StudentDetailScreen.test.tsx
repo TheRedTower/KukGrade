@@ -51,6 +51,7 @@ const student = {
   can_be_graded: true,
   next_rank: null,
   next_rank_name: null,
+  stripes: null,
   can_be_deleted: false,
   age_band_display: "9-12",
   created_at: "2025-01-01T00:00:00Z",
@@ -210,6 +211,7 @@ describe("StudentDetailScreen delete action", () => {
       status: "LEFT",
       status_display: "Left",
       can_be_graded: false,
+      stripes: null,
     });
     mockUpdateStudent.mockResolvedValue(student);
     const user = userEvent.setup();
@@ -247,6 +249,7 @@ describe("StudentDetailScreen grading readiness", () => {
       can_be_graded: true,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
     });
 
     renderScreen();
@@ -263,6 +266,7 @@ describe("StudentDetailScreen grading readiness", () => {
       can_be_graded: false,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
     });
 
     renderScreen();
@@ -331,6 +335,8 @@ describe("StudentDetailScreen grading history", () => {
           age_band_display: "9-12",
           session_id: 3,
           candidate_id: 11,
+          syllabus_met_percent: null,
+          short_of_readiness: false,
         },
       ],
     } satisfies StudentGradingHistory);
@@ -343,5 +349,42 @@ describe("StudentDetailScreen grading history", () => {
       "href",
       "/gradings/3/assessments/11/review",
     );
+  });
+
+  it("shows a DBN's stripes and how much of the syllabus each grading met", async () => {
+    mockGetStudent.mockReset().mockResolvedValue({ ...student, current_rank_name: "DBN", stripes: 3 });
+    mockGetStudentRankHistory.mockReset().mockResolvedValue(rankHistory);
+    mockGetStudentGradingHistory.mockReset().mockResolvedValue({
+      items: [
+        {
+          source: "KUKGRADE",
+          record_id: 8,
+          date: "2027-06-20",
+          cycle_year: 2027,
+          cycle_month: 6,
+          date_precision: "DAY",
+          testing_for_rank_name: "JKN",
+          source_testing_for_rank_text: "",
+          outcome: "PASS",
+          attendance_status: "ATTENDED",
+          result_display: "Pass",
+          comments: "",
+          note: "",
+          conditional_requirements: "",
+          from_rank_name: "DBN",
+          age_band: "AGE_13_TO_17",
+          age_band_display: "13-17",
+          session_id: 4,
+          candidate_id: 12,
+          syllabus_met_percent: 68,
+          short_of_readiness: true,
+        },
+      ],
+    } satisfies StudentGradingHistory);
+
+    renderScreen();
+
+    expect(await screen.findByText(/3 stripes/)).toBeVisible();
+    expect(screen.getByText(/68% of the syllabus to JKN · not yet ready for a national testing/)).toBeVisible();
   });
 });

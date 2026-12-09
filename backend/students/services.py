@@ -577,36 +577,10 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
     from gradings.services import unsettled_registrations
 
     locked = lock_student(student_id)
-    # Then their people, then their records: the order every change to the
-    # imported history takes (gradings.legacy_person_services).
-    people = set(
-        LegacyPerson.objects.filter(student=locked).values_list("pk", flat=True),
-    ) | set(
-        LegacyGradingRecord.objects.filter(student=locked)
-        .exclude(person=None)
-        .values_list("person_id", flat=True),
-    )
-    list(
-        LegacyPerson.objects.select_for_update()
-        .filter(pk__in=people)
-        .order_by("pk")
-        .values_list("pk", flat=True),
-    )
-    # Theirs, and every record grouped with theirs under the name they were
-    # written as - unless it is another student's.
-    imported_records = list(
-        LegacyGradingRecord.objects.select_for_update(of=("self",))
-        .filter(Q(student=locked) | Q(person__in=people, student__isnull=True))
-        .order_by("pk"),
-    )
-    if any(
-        record_.person_id is not None and record_.person_id not in people
-        for record_ in imported_records
-    ):
-        # Moved to another person since `people` was read: that one is not
-        # locked, so try again at the next sweep.
-        return False
     since = cutoff.date()
+    # Linking a record to them takes their lock, so their own records hold
+    # still while it is held.
+    own = list(LegacyGradingRecord.objects.filter(student=locked))
     if (
         locked.status != Student.Status.INACTIVE
         or locked.status_changed_at > cutoff
@@ -621,8 +595,7 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
         # as theirs (one waiting is only a name match); a record with only
         # its month counts if that month reaches into the five years.
         or any(
-            imported.student_id == locked.pk
-            and not imported.is_void
+            not imported.is_void
             and legacy_result(imported)
             and (
                 imported.grading_date > since
@@ -630,9 +603,54 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
                 else (imported.cycle_year, imported.cycle_month)
                 >= (since.year, since.month)
             )
-            for imported in imported_records
+            for imported in own
         )
     ):
+        return False
+    # Theirs, and every record grouped with theirs under the name they were
+    # written as - unless it is another student's.
+    people = set(
+        LegacyPerson.objects.filter(student=locked).values_list("pk", flat=True),
+    ) | {imported.person_id for imported in own if imported.person_id is not None}
+    grouped = Q(student=locked) | Q(person__in=people, student__isnull=True)
+    months = set(
+        LegacyGradingRecord.objects.filter(grouped).values_list(
+            "cycle_year",
+            "cycle_month",
+        ),
+    )
+    # Then the imports holding a sheet of those months, their people, then
+    # their records: the order a historical import's commit and every change
+    # to a person take, so none of them waits on the others.
+    holding = [
+        batch.pk
+        for batch in ImportBatch.objects.filter(kind=ImportBatch.Kind.LEGACY_GRADINGS)
+        if any(
+            (sheet["cycle_year"], sheet["cycle_month"]) in months
+            for sheet in batch.configuration.sheets
+        )
+    ]
+    batches = list(
+        ImportBatch.objects.select_for_update().filter(pk__in=holding).order_by("pk"),
+    )
+    list(
+        LegacyPerson.objects.select_for_update()
+        .filter(pk__in=people)
+        .order_by("pk")
+        .values_list("pk", flat=True),
+    )
+    imported_records = list(
+        LegacyGradingRecord.objects.select_for_update(of=("self",))
+        .filter(grouped)
+        .order_by("pk"),
+    )
+    if any(
+        (imported.person_id is not None and imported.person_id not in people)
+        or (imported.cycle_year, imported.cycle_month) not in months
+        for imported in imported_records
+    ):
+        # Changed since the reads above, past what is locked: try again at
+        # the next sweep.
         return False
     before = _snapshot(locked)
     locked.status = Student.Status.LEFT
@@ -644,7 +662,6 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
     # Imported history keeps the record but not the name it was written with,
     # nor the fingerprint of it: the rest of the hash is in the same row, so
     # the old key would give the name back to anyone guessing.
-    months: set[tuple[int, int]] = set()
     for imported in imported_records:
         imported.source_name = FORMER_STUDENT_NAME
         kept.bypass_update(
@@ -653,22 +670,16 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
             source_name=FORMER_STUDENT_NAME,
             content_key=legacy_content_key(imported),
         )
-        months.add((imported.cycle_year, imported.cycle_month))
     # Likewise the fingerprint of each sheet of those months, kept on every
     # import that read one, an upload of it again included: every other key
     # in it can be rebuilt from the records held. Blank reads as "changed
     # since", which the new keys above already make it.
-    for batch in ImportBatch.objects.filter(
-        kind=ImportBatch.Kind.LEGACY_GRADINGS,
-    ).select_for_update():
-        sheets = batch.configuration.sheets
-        if not any((s["cycle_year"], s["cycle_month"]) in months for s in sheets):
-            continue
+    for batch in batches:
         batch.configuration.sheets = [
             {**sheet, "fingerprint": ""}
             if (sheet["cycle_year"], sheet["cycle_month"]) in months
             else sheet
-            for sheet in sheets
+            for sheet in batch.configuration.sheets
         ]
         # A finished import is kept as it was, apart from this erasure.
         kept.bypass_update(

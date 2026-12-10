@@ -48,6 +48,7 @@ from gradings.legacy_services import (
     link_legacy_record_to_student,
 )
 from gradings.models import (
+    AssessmentItemComment,
     AssessmentItemResultChange,
     CandidateAssessment,
     CandidateAssessmentItem,
@@ -61,9 +62,11 @@ from gradings.outcome_services import (
     finalise_candidate_outcome,
     promote_candidate,
     propose_for_candidate,
+    stage_final_decision,
 )
 from gradings.services import (
     apply_candidate_update,
+    archive_grading_session,
     bulk_register_candidates,
     create_grading_session,
     transition_grading_session,
@@ -142,6 +145,8 @@ ROSTER: tuple[tuple[str, str, int, str], ...] = (
     ("Helen", "Strand", 44, "BLACK_STRIPE"),
     ("Jonas", "Weber", 37, "DAHN_BO"),
     ("Lucia", "Ferrante", 32, "DAHN_BO"),
+    # Never picked for a grading (pick() takes the lowest pk): "No grading yet".
+    ("Ines", "Okafor", 41, "DAHN_BO"),
 )
 
 # Away from the club: a break, and one who has left. Neither can be picked for a
@@ -295,13 +300,19 @@ def create_students(club: Club) -> None:
             status=status,
             actor=club.administrator,
         )
+    # Added when the club started using KukGrade, before the first grading
+    # shown, so a student's page does not say they were added at the reset.
+    Student.objects.update(created_at=local(club.today - timedelta(days=400)))
     # The LEFT rows came last, so they hold the last IDs.
     Student.objects.filter(
         wksa_id__in=[
             f"123-4-{index:03d}"
             for index in range(len(rows) - len(LEFT) + 1, len(rows) + 1)
         ],
-    ).update(status_changed_at=timezone.now() - timedelta(days=6 * 366))
+    ).update(
+        created_at=timezone.now() - timedelta(days=7 * 366),
+        status_changed_at=timezone.now() - timedelta(days=6 * 366),
+    )
     leave_long_inactive_students()
 
 
@@ -510,6 +521,39 @@ def backdate(session: GradingSession, after_audit_id: int) -> None:
         reason=BACKDATED,
         assessed_at=start + timedelta(hours=1),
     )
+    # The items' ids first: the same update joined through three tables ran
+    # for minutes on the rebuild after a reset.
+    on_items = {
+        "item_id__in": list(
+            CandidateAssessmentItem.objects.filter(
+                assessment__in=assessments,
+            ).values_list("pk", flat=True),
+        ),
+    }
+    # Marked and commented at the hour of marking; a mark changed later half an
+    # hour on; the Master's work after the lock between the proposal and the
+    # decision.
+    after_lock = timedelta(hours=3, minutes=30)
+    for after, at in ((False, timedelta(hours=1)), (True, after_lock)):
+        kept.bypass_update(
+            AssessmentItemComment.objects.filter(**on_items, after_lock=after),
+            reason=BACKDATED,
+            created_at=start + at,
+        )
+    # Oldest first, so an item's "marked by, at" ends on its latest change.
+    for which, at in (
+        ({"after_lock": False, "sequence": 1}, timedelta(hours=1)),
+        ({"after_lock": False, "sequence__gt": 1}, timedelta(hours=1, minutes=30)),
+        ({"after_lock": True}, after_lock),
+    ):
+        changes = AssessmentItemResultChange.objects.filter(**on_items, **which)
+        changed = list(changes.values_list("item_id", flat=True))
+        kept.bypass_update(changes, reason=BACKDATED, changed_at=start + at)
+        kept.bypass_update(
+            CandidateAssessmentItem.objects.filter(pk__in=changed),
+            reason=BACKDATED,
+            assessed_at=start + at,
+        )
     outcomes = CandidateOutcome.objects.filter(candidate__in=candidates)
     kept.bypass_update(
         outcomes.filter(proposed_at__isnull=False),
@@ -604,6 +648,9 @@ def history(club: Club) -> None:
             ("BLACK_STRIPE", p, 0),
             # The same DBN again: a second stripe, now past 75%.
             ("DAHN_BO", Decision(Verdict.PASS, Verdict.PASS), 1),
+            # Another DBN, well short of 75%: a Fail is no stripe, and the
+            # student list warns beside their readiness.
+            ("DAHN_BO", Decision(Verdict.FAIL, Verdict.FAIL), 12),
         ],
     )
 
@@ -644,6 +691,13 @@ def awaiting_decision(club: Club) -> GradingSession:
     assessments = assessments[:-1]
     transition_grading_session(session, Status.OPEN, club.instructor)
     assess_fully(assessments, club, [0, 0, 5, 0, 1, 0, 8, 1])
+    # Until the lock a completed record can still be corrected, with a reason.
+    change_mark(
+        assessments[2],
+        Result.MET,
+        "Repeated it cleanly when asked again at the end.",
+        club.instructor,
+    )
     transition_grading_session(session, Status.LOCKED, club.master)
     decide(
         candidates,
@@ -660,8 +714,44 @@ def awaiting_decision(club: Club) -> GradingSession:
         ],
         club,
     )
+    # After the lock only the Master corrects a mark, flagged on the board and
+    # the record, until that candidate's decision is recorded.
+    change_mark(
+        assessments[4],
+        Result.NOT_MET,
+        "Watched the recording with the instructor: the form stopped short of the end.",
+        club.master,
+    )
+    # Chosen on the board and not yet recorded: kept for the Master alone.
+    stage_final_decision(
+        CandidateOutcome.objects.get(candidate=candidates[0]),
+        Verdict.PASS,
+        "Agreed with the recommendation.",
+        "",
+        club.master,
+        revision=1,
+    )
     backdate(session, marker)
     return session
+
+
+def change_mark(
+    assessment: CandidateAssessment,
+    result: str,
+    reason: str,
+    actor: User,
+) -> None:
+    """Change the first item not already at `result`, as a person would."""
+    item = (
+        assessment.items.filter(required=True)
+        .exclude(result=result)
+        .order_by("position", "pk")
+        .first()
+    )
+    if item is None:
+        msg = "The demo has no mark to change on this assessment."
+        raise CommandError(msg)
+    update_candidate_assessment_item(item, result=result, reason=reason, assessor=actor)
 
 
 def in_progress(club: Club) -> GradingSession:
@@ -716,6 +806,25 @@ def upcoming(club: Club) -> GradingSession:
         location="Riverside Dojang",
         ranks=["WHITE", "YELLOW", "BLUE", "RED", "DAHN_BO"],
     )
+    return session
+
+
+def cancelled_and_archived(club: Club) -> GradingSession:
+    """Planned, cancelled by the instructor and put away by the administrator:
+    under "Archived gradings", where it can be restored."""
+    marker = (
+        AuditEvent.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
+    )
+    session = create_grading_session(
+        title="Half-term Grading",
+        grading_date=club.today - timedelta(days=50),
+        location="Riverside Dojang",
+        notes="Cancelled: the dojang was closed that week for floor repairs.",
+        created_by=club.instructor,
+    )
+    session = transition_grading_session(session, Status.CANCELLED, club.instructor)
+    session = archive_grading_session(session, club.administrator)
+    backdate(session, marker)
     return session
 
 
@@ -896,6 +1005,7 @@ def build(*, today: date | None = None) -> None:
         occurred_at=long_ago,
     )
     history(club)
+    cancelled_and_archived(club)
     awaiting_decision(club)
     in_progress(club)
     upcoming(club)

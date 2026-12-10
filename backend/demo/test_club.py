@@ -29,6 +29,8 @@ from demo import seed
 from demo.personas import DEMO_PASSWORD, PERSONA_EMAILS, PERSONAS
 from demo.testing import session_named, sign_in
 from gradings.models import (
+    AssessmentItemComment,
+    AssessmentItemResultChange,
     CandidateAssessment,
     CandidateAssessmentItem,
     CandidateOutcome,
@@ -36,7 +38,9 @@ from gradings.models import (
     GradingSession,
     LegacyGradingRecord,
     Promotion,
+    StagedDecision,
 )
+from gradings.read_models import READINESS_PERCENT
 from gradings.services import unsettled_registrations
 from students.models import Student
 
@@ -87,7 +91,11 @@ def test_the_club_is_built_with_a_grading_in_every_state() -> None:
         "Spring Grading": Status.LOCKED,
         "Summer Grading": Status.OPEN,
         "Autumn Grading (planned)": Status.DRAFT,
+        "Half-term Grading": Status.CANCELLED,
     }
+    # Put away by the administrator: under "Archived gradings", ready to restore.
+    archived = GradingSession.objects.filter(archived_at__isnull=False)
+    assert [s.title for s in archived] == ["Half-term Grading"]
 
 
 @pytest.mark.django_db
@@ -281,6 +289,80 @@ def test_the_masters_pass_for_a_dbn_is_a_stripe_and_no_promotion() -> None:
     assert not Promotion.objects.filter(grading_candidate=candidate).exists()
     candidate.student.refresh_from_db()
     assert candidate.student.current_rank.code == "DAHN_BO"
+
+
+@pytest.mark.django_db
+def test_dbns_show_readiness_below_75_and_no_grading_yet() -> None:
+    client = sign_in("instructor@demo.example.com")
+    rows = client.get("/api/students/", {"page_size": 200}).json()["results"]
+    dbns = {row["first_name"]: row for row in rows if row["stripes_label"] is not None}
+    # Failed at Winter well short of 75%: no stripe, and the warning shows.
+    short = dbns["Lucia"]
+    assert (short["stripes"], short["short_of_readiness"]) == (0, True)
+    assert short["readiness_percent"] < READINESS_PERCENT
+    assert dbns["Ines"]["readiness_percent"] is None
+
+
+@pytest.mark.django_db
+def test_marks_changed_with_reasons_before_and_after_the_lock() -> None:
+    spring = session_named("Spring Grading")
+    changes = AssessmentItemResultChange.objects.filter(
+        item__assessment__candidate__session=spring,
+        sequence__gt=1,
+    )
+    before = changes.get(after_lock=False)
+    after = changes.get(after_lock=True)
+    assert before.reason
+    assert after.reason
+    assert after.changed_by.email == "master@demo.example.com"
+    # Each item reads as last marked when its latest change was made.
+    assert before.changed_at < after.changed_at
+    for change in (before, after):
+        assert change.item.assessed_at == change.changed_at
+    # Still open to the Master: that candidate has no final decision yet.
+    outcome = after.item.assessment.candidate.outcome
+    assert outcome.status == CandidateOutcome.Status.PROPOSED
+
+
+@pytest.mark.django_db
+def test_the_master_has_a_decision_staged_but_not_recorded() -> None:
+    client = sign_in("master@demo.example.com")
+    spring = session_named("Spring Grading")
+    staged = client.get(
+        "/api/gradings/outcomes/staged-decisions/",
+        {"session": spring.pk},
+    )
+    assert staged.status_code == 200, staged.content
+    assert len(staged.json()) == 1
+    outcome = StagedDecision.objects.get().outcome
+    assert outcome.status == CandidateOutcome.Status.PROPOSED
+
+
+@pytest.mark.django_db
+def test_nothing_is_dated_after_the_grading_it_belongs_to() -> None:
+    zone = ZoneInfo(settings.TIME_ZONE)
+    for title in ("Autumn Grading", "Winter Grading", "Spring Grading"):
+        session = session_named(title)
+        on = {"item__assessment__candidate__session": session}
+        stamps = [
+            *AssessmentItemComment.objects.filter(**on).values_list(
+                "created_at",
+                flat=True,
+            ),
+            *AssessmentItemResultChange.objects.filter(**on).values_list(
+                "changed_at",
+                flat=True,
+            ),
+        ]
+        assert stamps
+        days = {stamp.astimezone(zone).date() for stamp in stamps}
+        assert days == {session.grading_date}
+    # Students were added before the first grading shown, not at the reset.
+    first = session_named("Autumn Grading").grading_date
+    assert all(
+        student.created_at.astimezone(zone).date() < first
+        for student in Student.objects.all()
+    )
 
 
 @pytest.mark.django_db

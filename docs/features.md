@@ -349,8 +349,10 @@ a real club. See [demo.md](demo.md) for how to run it.
   Administrator) with one click each. None is a superuser, so the permission boundaries are
   the real ones, and any number of people can use the same account at once.
 - **A made-up club**, with a grading in every state: completed (with promotions and a Master
-  override of a recommendation), locked and waiting for the final decision, open with
-  assessments part way, and planned with students not yet registered.
+  override of a recommendation), locked and waiting for the final decision (with marks changed
+  before and after the lock), open with assessments part way, planned
+  with students not yet registered, and cancelled and archived. Its DBNs show stripes,
+  readiness above and below 75%, and no grading yet.
 - **It resets itself** every few hours (`KUKGRADE_DEMO_RESET_HOURS`, default 6), so whatever
   visitors type does not last. The accounts stay, so nobody is signed out. A banner shows when.
 - **What is closed:** changing a password, changing accounts, and uploading files. First-time

@@ -1193,9 +1193,7 @@ def test_registration_decides_on_the_student_as_stored_not_as_passed() -> None:
     session = grading_session(status=GradingSession.Status.OPEN)
     registered_before = student()
     stale = Student.objects.get(pk=registered_before.pk)
-    Student.objects.filter(pk=registered_before.pk).update(
-        status=Student.Status.LEFT, first_name="", last_name="", date_of_birth=None
-    )
+    Student.objects.filter(pk=registered_before.pk).update(status=Student.Status.LEFT)
 
     with pytest.raises(ValidationError):
         register_candidate(
@@ -1295,7 +1293,6 @@ def test_a_registration_overtaken_by_a_promotion_can_be_withdrawn_after_lock() -
 
 
 def test_a_withdrawn_registration_of_a_student_who_left_is_not_moved() -> None:
-    # Refused for the reason that holds, not for the erased date of birth.
     built = candidate(
         session=grading_session(status=GradingSession.Status.OPEN),
         status=GradingCandidate.Status.WITHDRAWN,
@@ -1324,7 +1321,6 @@ def test_a_student_who_left_cannot_be_reinstated_until_they_return() -> None:
         status=GradingCandidate.Status.WITHDRAWN,
     )
     actor = user("reinstate-left@example.com")
-    born = built.student.date_of_birth
     leave(built.student)
     built.refresh_from_db()
 
@@ -1340,15 +1336,7 @@ def test_a_student_who_left_cannot_be_reinstated_until_they_return() -> None:
     assert updated == []
     assert "has left" in errors[str(built.pk)][0]
 
-    # Reinstated with their details, which leaving erased.
-    update_student(
-        built.student,
-        status=Student.Status.INACTIVE,
-        first_name="Alex",
-        last_name="Kim",
-        date_of_birth=born,
-        actor=actor,
-    )
+    update_student(built.student, status=Student.Status.ACTIVE, actor=actor)
     built.refresh_from_db()
     reinstated = apply_candidate_update(
         built, status=GradingCandidate.Status.REGISTERED, actor=actor

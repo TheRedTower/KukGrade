@@ -16,18 +16,15 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import F, Q
 from django.utils import timezone
 
 from accounts.models import User
 from audit.models import AuditAction
 from audit.recording import changes, record, record_many, student_label
 from gradings.locking import lock_sessions, lock_student
-from kukgrade import kept
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import (
-    FORMER_STUDENT_NAME,
     STUDENT_LEFT_MESSAGE,
     YEARS_INACTIVE_BEFORE_LEFT,
     PreviousWksaId,
@@ -395,8 +392,8 @@ def update_student(
             },
         )
     if locked.status == Student.Status.LEFT and status in (None, Student.Status.LEFT):
-        # Checked on the locked row: their details are erased, so the only
-        # change is reinstating them with their details.
+        # Checked on the locked row: their record is closed, so the only
+        # change is reinstating them.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     before = _snapshot(locked)
     if date_of_birth is not None:
@@ -495,7 +492,7 @@ def student_has_history(student: Student) -> bool:
 HAS_HISTORY_MESSAGE = (
     "This student has grading history, so their record is kept. Once they "
     f"have been Inactive for {YEARS_INACTIVE_BEFORE_LEFT} years they become "
-    "Left and their details are erased."
+    "Left."
 )
 
 
@@ -540,7 +537,7 @@ def _years_before(moment: datetime, years: int) -> datetime:
 
 def leave_long_inactive_students(now: datetime | None = None) -> int:
     """Set Left every student Inactive for YEARS_INACTIVE_BEFORE_LEFT years,
-    erasing their personal details (owner, 2026-12-09). Run by the hourly
+    keeping everything (owner, 2026-12-09). Run by the hourly
     sweep. A student in a grading that has not reached its result waits for
     it, and one who took a grading dated within those years has not left. Returns
     how many left."""
@@ -565,22 +562,16 @@ def leave_long_inactive_students(now: datetime | None = None) -> int:
 
 @transaction.atomic
 def _leave(student_id: int, cutoff: datetime) -> bool:
-    from data_imports.models import ImportBatch
     from gradings.models import (
         GradingCandidate,
         GradingSession,
         LegacyGradingRecord,
-        LegacyPerson,
-        legacy_content_key,
         legacy_result,
     )
     from gradings.services import unsettled_registrations
 
     locked = lock_student(student_id)
     since = cutoff.date()
-    # Linking a record to them takes their lock, so their own records hold
-    # still while it is held.
-    own = list(LegacyGradingRecord.objects.filter(student=locked))
     if (
         locked.status != Student.Status.INACTIVE
         or locked.status_changed_at > cutoff
@@ -603,103 +594,21 @@ def _leave(student_id: int, cutoff: datetime) -> bool:
                 else (imported.cycle_year, imported.cycle_month)
                 >= (since.year, since.month)
             )
-            for imported in own
+            # Linking a record to them takes their lock, so these hold still.
+            for imported in LegacyGradingRecord.objects.filter(student=locked)
         )
     ):
-        return False
-    # Theirs, and every record grouped with theirs under the name they were
-    # written as - unless it is another student's.
-    people = set(
-        LegacyPerson.objects.filter(student=locked).values_list("pk", flat=True),
-    ) | {imported.person_id for imported in own if imported.person_id is not None}
-    grouped = Q(student=locked) | Q(person__in=people, student__isnull=True)
-    months = set(
-        LegacyGradingRecord.objects.filter(grouped).values_list(
-            "cycle_year",
-            "cycle_month",
-        ),
-    )
-    # Then the imports holding a sheet of those months, their people, then
-    # their records: the order a historical import's commit and every change
-    # to a person take, so none of them waits on the others.
-    holding = [
-        batch.pk
-        for batch in ImportBatch.objects.filter(kind=ImportBatch.Kind.LEGACY_GRADINGS)
-        if any(
-            (sheet["cycle_year"], sheet["cycle_month"]) in months
-            for sheet in batch.configuration.sheets
-        )
-    ]
-    batches = list(
-        ImportBatch.objects.select_for_update().filter(pk__in=holding).order_by("pk"),
-    )
-    list(
-        LegacyPerson.objects.select_for_update()
-        .filter(pk__in=people)
-        .order_by("pk")
-        .values_list("pk", flat=True),
-    )
-    imported_records = list(
-        LegacyGradingRecord.objects.select_for_update(of=("self",))
-        .filter(grouped)
-        .order_by("pk"),
-    )
-    if any(
-        (imported.person_id is not None and imported.person_id not in people)
-        or (imported.cycle_year, imported.cycle_month) not in months
-        for imported in imported_records
-    ):
-        # Changed since the reads above, past what is locked: try again at
-        # the next sweep.
         return False
     before = _snapshot(locked)
     locked.status = Student.Status.LEFT
     locked.status_changed_at = timezone.now()
-    locked.first_name = locked.last_name = ""
-    locked.date_of_birth = None
     locked.save()
-    locked.extra_information.all().delete()
-    # Imported history keeps the record but not the name it was written with,
-    # nor the fingerprint of it: the rest of the hash is in the same row, so
-    # the old key would give the name back to anyone guessing.
-    for imported in imported_records:
-        imported.source_name = FORMER_STUDENT_NAME
-        kept.bypass_update(
-            LegacyGradingRecord.objects.filter(pk=imported.pk),
-            reason="A student who has left has their name erased (owner, 2026-12-09).",
-            source_name=FORMER_STUDENT_NAME,
-            content_key=legacy_content_key(imported),
-        )
-    # Likewise the fingerprint of each sheet of those months, kept on every
-    # import that read one, an upload of it again included: every other key
-    # in it can be rebuilt from the records held. Blank reads as "changed
-    # since", which the new keys above already make it.
-    for batch in batches:
-        batch.configuration.sheets = [
-            {**sheet, "fingerprint": ""}
-            if (sheet["cycle_year"], sheet["cycle_month"]) in months
-            else sheet
-            for sheet in batch.configuration.sheets
-        ]
-        # A finished import is kept as it was, apart from this erasure.
-        kept.bypass_update(
-            ImportBatch.objects.filter(pk=batch.pk),
-            reason="A student who has left has their name erased (owner, 2026-12-09).",
-            configuration_json=batch.configuration_json,
-        )
-    # Why the imported records were grouped quotes the names as written.
-    # Every person of theirs, also one whose record was linked on its own.
-    LegacyPerson.objects.filter(pk__in=people).update(
-        reasons=[],
-        version=F("version") + 1,
-    )
     record(
         AuditAction.STUDENT_STATUS_CHANGED,
         locked,
         (
             f"{student_label(locked, first=True)} status changed from Inactive "
-            f"to Left after {YEARS_INACTIVE_BEFORE_LEFT} years; their personal "
-            "details were erased."
+            f"to Left after {YEARS_INACTIVE_BEFORE_LEFT} years."
         ),
         metadata=_audited_change(before, _snapshot(locked), []),
     )

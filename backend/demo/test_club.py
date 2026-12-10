@@ -362,12 +362,11 @@ def test_the_site_settings_publish_the_demo_accounts_and_next_reset() -> None:
 def test_every_students_age_is_the_roster_age() -> None:
     today = datetime.now(ZoneInfo(settings.TIME_ZONE)).date()
     ages = {
-        (first, last): age for first, last, age, _ in [*seed.ROSTER, *seed.INACTIVE]
+        (first, last): age
+        for first, last, age, _ in [*seed.ROSTER, *seed.INACTIVE, *seed.LEFT]
     }
-    # A student who has left has no date of birth.
-    for student in Student.objects.exclude(status=Student.Status.LEFT):
+    for student in Student.objects.all():
         born = student.date_of_birth
-        assert born is not None
         age = (
             today.year - born.year - ((today.month, today.day) < (born.month, born.day))
         )

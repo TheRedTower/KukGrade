@@ -22,7 +22,7 @@ services the application uses, so the audit log and the promotion ledger are gen
   gave against the instructor's recommendation;
 - a DBN with two **stripes** from those gradings: the first short of the 75% of the syllabus a
   first national testing needs (shown as a warning in their history), the second past it;
-- a student who has **left**: inactive for five years, so their name and details are erased;
+- a student who has **left**: inactive for five years, their details kept, ready to reinstate;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
   including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion;
 - an **open** grading today, some assessments finished, some part way (with comments), some

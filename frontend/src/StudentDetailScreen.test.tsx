@@ -161,7 +161,7 @@ describe("StudentDetailScreen delete action", () => {
     mockGetStudent.mockResolvedValue({ ...student, can_be_deleted: true });
     mockDeleteStudent.mockRejectedValue(
       new ApiError(
-        "This student has grading history, so their record is kept. Once they have been Inactive for 5 years they become Left and their details are erased.",
+        "This student has grading history, so their record is kept. Once they have been Inactive for 5 years they become Left.",
         400,
       ),
     );
@@ -175,15 +175,10 @@ describe("StudentDetailScreen delete action", () => {
     expect(await within(dialog).findByText(/grading history/)).toBeInTheDocument();
   });
 
-  it("shows a student who has left as a former student, closed until reinstated", async () => {
+  it("shows a student who has left as they were, closed until reinstated", async () => {
     signInAsAdministrator();
     mockGetStudent.mockResolvedValue({
       ...student,
-      first_name: "",
-      last_name: "",
-      full_name: "Former student",
-      date_of_birth: null,
-      age_band_display: "",
       status: "LEFT",
       status_display: "Left",
       status_changed_at: "2026-11-07T10:00:00Z",
@@ -192,7 +187,7 @@ describe("StudentDetailScreen delete action", () => {
 
     renderScreen();
 
-    expect(await screen.findByRole("heading", { name: "Former student" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: student.full_name })).toBeInTheDocument();
     expect(screen.getByText("Left on 7 November 2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit student" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change status" })).not.toBeInTheDocument();
@@ -200,38 +195,33 @@ describe("StudentDetailScreen delete action", () => {
     expect(screen.getByRole("button", { name: "Reinstate student" })).toBeInTheDocument();
   });
 
-  it("reinstates a student who has left with the details they give", async () => {
+  it("reinstates a student who has left once confirmed", async () => {
     signInAsAdministrator();
-    mockGetStudent.mockResolvedValue({
-      ...student,
-      first_name: "",
-      last_name: "",
-      full_name: "Former student",
-      date_of_birth: null,
-      status: "LEFT",
-      status_display: "Left",
-      can_be_graded: false,
-      stripes: null,
-    });
+    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
     mockUpdateStudent.mockResolvedValue(student);
     const user = userEvent.setup();
 
     renderScreen();
     await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
     const dialog = await screen.findByRole("dialog", { name: "Reinstate student" });
-    await user.type(within(dialog).getByLabelText(/First name/), "Alex");
-    await user.type(within(dialog).getByLabelText(/Last name/), "Kim");
-    await user.type(within(dialog).getByLabelText(/Date of birth/), "2015-03-20");
+    expect(mockUpdateStudent).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
 
-    await waitFor(() =>
-      expect(mockUpdateStudent).toHaveBeenCalledWith(42, {
-        status: "ACTIVE",
-        first_name: "Alex",
-        last_name: "Kim",
-        date_of_birth: "2015-03-20",
-      }),
-    );
+    await waitFor(() => expect(mockUpdateStudent).toHaveBeenCalledWith(42, { status: "ACTIVE" }));
+  });
+
+  it("shows why a reinstatement was refused", async () => {
+    signInAsAdministrator();
+    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
+    mockUpdateStudent.mockRejectedValue(new ApiError("Refused for a reason.", 400));
+    const user = userEvent.setup();
+
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reinstate student" });
+    await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
+
+    expect(await within(dialog).findByText("Refused for a reason.")).toBeInTheDocument();
   });
 });
 

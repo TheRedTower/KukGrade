@@ -1,6 +1,5 @@
-"""A student becomes Left only after five years inactive, never by hand, and
-leaving erases their personal details while their ID and gradings stay
-(owner, 2026-12-09)."""
+"""A student becomes Left only after five years inactive, never by hand.
+Everything is kept, and they are reinstated in one step (owner, 2026-12-09)."""
 
 from __future__ import annotations
 
@@ -15,8 +14,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from audit.models import AuditAction, AuditEvent
-from data_imports.models import ImportBatch
-from data_imports.testing import legacy_batch, legacy_record
+from data_imports.testing import legacy_record
 from gradings.legacy_person_services import link_person
 from gradings.models import (
     CandidateAssessment,
@@ -24,7 +22,6 @@ from gradings.models import (
     GradingSession,
     LegacyPerson,
     LegacyRecordKind,
-    legacy_content_key,
 )
 from gradings.services import apply_candidate_update
 from gradings.testing import (
@@ -35,7 +32,7 @@ from gradings.testing import (
     user,
 )
 from students import services
-from students.models import FORMER_STUDENT_NAME, Student, StudentExtraInfo
+from students.models import Student, StudentExtraInfo
 from students.services import _years_before, leave_long_inactive_students
 from students.testing import leave
 
@@ -59,7 +56,7 @@ def _client(email: str) -> APIClient:
     return client
 
 
-def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
+def test_five_years_inactive_sets_left_and_keeps_everything() -> None:
     built, _generated = locked_completed_candidate()
     GradingSession.objects.filter(pk=built.session_id).update(
         status=GradingSession.Status.CANCELLED,
@@ -69,78 +66,21 @@ def test_five_years_inactive_erases_the_details_and_keeps_the_history() -> None:
     name = subject.first_name
     StudentExtraInfo.objects.create(student=subject, label="Parent", value="0700")
     # Graded before the five years, so it does not keep them.
-    imported = legacy_record(source_name=f"{name} K", cycle_year=2019)
-    assert imported.person_id is not None
-    batch = imported.source_batch
-    batch.configuration.sheets = [
-        {
-            "name": sheet,
-            "cycle_year": 2019,
-            "cycle_month": month,
-            "records": 1,
-            "fingerprint": "f" * 64,
-            "included": True,
-        }
-        # Their records are of June 2019; August holds none of them.
-        for sheet, month in (("06-2019", 6), ("08-2019", 8))
-    ]
-    batch.save()
-    link_person(
-        imported.person_id,
-        subject,
-        version=1,
-        actor=user("leave-linker@example.com", role=User.Role.ADMINISTRATOR),
-    )
-    LegacyPerson.objects.filter(pk=imported.person_id).update(
-        reasons=[f"Written as {name} K."],
-    )
-    # A record imported since, joined to them but not yet confirmed.
-    waiting = legacy_record(
-        source_name=f"{name} Kim",
-        source_batch=batch,
-        source_sheet="07-2025",
-        cycle_year=2019,
-        person=LegacyPerson.objects.get(pk=imported.person_id),
-    )
-    assert waiting.student_id is None
-    version = LegacyPerson.objects.get(pk=imported.person_id).version
-    # A finished import, which is kept as it was but for this erasure.
-    ImportBatch.objects.filter(pk=batch.pk).update(
-        status=ImportBatch.Status.COMMITTED,
-    )
+    imported = legacy_record(student=subject, source_name=f"{name} K", cycle_year=2019)
     _inactive_since(subject, YEARS)
 
     assert leave_long_inactive_students() == 1
 
-    subject.refresh_from_db()
-    assert subject.status == Student.Status.LEFT
-    assert (subject.first_name, subject.last_name, subject.date_of_birth) == (
-        "",
-        "",
-        None,
+    left = Student.objects.get(pk=subject.pk)
+    assert left.status == Student.Status.LEFT
+    assert (left.first_name, left.last_name, left.date_of_birth) == (
+        subject.first_name,
+        subject.last_name,
+        subject.date_of_birth,
     )
-    assert subject.full_name == FORMER_STUDENT_NAME
-    assert not subject.extra_information.exists()
-    named_key = imported.content_key
+    assert left.extra_information.exists()
     imported.refresh_from_db()
-    assert imported.source_name == FORMER_STUDENT_NAME
-    # The fingerprint of the name as written goes too.
-    assert imported.content_key != named_key
-    assert imported.content_key == legacy_content_key(imported)
-    waiting.refresh_from_db()
-    assert waiting.source_name == FORMER_STUDENT_NAME
-    # And their sheet's fingerprint, which the other records could rebuild.
-    batch.refresh_from_db()
-    assert [sheet["fingerprint"] for sheet in batch.configuration.sheets] == [
-        "",
-        "f" * 64,
-    ]
-    person = LegacyPerson.objects.get(pk=imported.person_id)
-    assert person.reasons == []
-    # Changed under anyone deciding on it, so their stale decision is refused.
-    assert person.version == version + 1
-    # The ID and the gradings stay, typed text included.
-    assert subject.wksa_id == built.student.wksa_id
+    assert imported.source_name == f"{name} K"
     assert GradingCandidate.objects.filter(pk=built.pk).exists()
     assert CandidateAssessment.objects.filter(candidate=built).exists()
     event = AuditEvent.objects.get(
@@ -251,53 +191,6 @@ def test_an_imported_result_in_the_five_years_counts_but_an_absence_not() -> Non
     assert Student.objects.get(pk=matched.pk).status == Student.Status.LEFT
 
 
-def test_the_person_of_a_record_linked_on_its_own_loses_the_name_too() -> None:
-    subject = student(wksa_id="123-4-912")
-    linked = legacy_record(student=subject, cycle_year=2019)
-    assert linked.person_id is not None
-    LegacyPerson.objects.filter(pk=linked.person_id).update(
-        reasons=[f"Written as {subject.first_name} K."],
-    )
-    grouped = LegacyPerson.objects.get(pk=linked.person_id)
-    # Grouped with theirs under the same name, not linked to anyone yet.
-    waiting = legacy_record(source_name=linked.source_name, person=grouped)
-    # Grouped there too, but another student's: theirs to keep.
-    someone_else = student(wksa_id="123-4-913")
-    elsewhere = legacy_record(
-        source_name=linked.source_name,
-        person=grouped,
-        student=someone_else,
-    )
-    # The same month's sheet, read again by a later upload, has a fingerprint
-    # of its own.
-    again = legacy_batch()
-    again.configuration.sheets = [
-        {
-            "name": "06-2019",
-            "cycle_year": 2019,
-            "cycle_month": 6,
-            "records": 1,
-            "fingerprint": "f" * 64,
-            "included": False,
-        },
-    ]
-    again.save()
-    version = LegacyPerson.objects.get(pk=grouped.pk).version
-
-    leave(subject)
-
-    person = LegacyPerson.objects.get(pk=linked.person_id)
-    assert person.student_id is None
-    assert person.reasons == []
-    assert person.version == version + 1
-    waiting.refresh_from_db()
-    elsewhere.refresh_from_db()
-    assert waiting.source_name == FORMER_STUDENT_NAME
-    assert elsewhere.source_name == linked.source_name
-    again.refresh_from_db()
-    assert again.configuration.sheets[0]["fingerprint"] == ""
-
-
 def test_a_withdrawn_or_cancelled_grading_in_the_five_years_does_not_count() -> None:
     withdrawn = candidate(
         session=grading_session(status=GradingSession.Status.OPEN),
@@ -378,44 +271,28 @@ def test_nobody_sets_a_student_left_by_hand() -> None:
     assert "5 years inactive" in edited.json()["error"]["fields"]["status"][0]
     assert created.status_code == 400, created.json()
     assert "5 years inactive" in str(created.json())
-    # Not even with no details to erase: blank details are refused first.
+    # Nor with blank details.
     assert blank.status_code == 400, blank.json()
     assert not Student.objects.filter(wksa_id="123-4-906").exists()
     assert Student.objects.get(pk=subject.pk).status == Student.Status.ACTIVE
 
 
-def test_a_student_who_left_is_closed_until_reinstated_with_their_details() -> None:
+def test_a_student_who_left_is_closed_until_reinstated_in_one_step() -> None:
     client = _client("leave-reinstate@example.com")
     subject = leave(student(wksa_id="123-4-906"))
     left_at = subject.status_changed_at
     url = f"/api/students/{subject.pk}/"
 
     renamed = client.patch(url, {"first_name": "Back"}, format="json")
-    bare = client.patch(url, {"status": "ACTIVE"}, format="json")
     page = client.get(url).json()
-    reinstated = client.patch(
-        url,
-        {
-            "status": "ACTIVE",
-            "first_name": "Back",
-            "last_name": "Again",
-            "date_of_birth": "2012-01-01",
-        },
-        format="json",
-    )
+    reinstated = client.patch(url, {"status": "ACTIVE"}, format="json")
 
     assert renamed.status_code == 400
     assert "has left" in str(renamed.json())
-    assert bare.status_code == 400
-    assert set(bare.json()["error"]["fields"]) == {
-        "first_name",
-        "last_name",
-        "date_of_birth",
-    }
-    assert (page["full_name"], page["age_band_display"]) == (FORMER_STUDENT_NAME, "")
+    assert page["full_name"] == subject.full_name
     assert reinstated.status_code == 200, reinstated.json()
     subject.refresh_from_db()
-    assert (subject.status, subject.full_name) == (Student.Status.ACTIVE, "Back Again")
+    assert subject.status == Student.Status.ACTIVE
     assert subject.status_changed_at > left_at
 
 
@@ -435,12 +312,12 @@ def test_a_status_change_restarts_the_clock_and_other_edits_do_not() -> None:
     assert leave_long_inactive_students() == 0
 
 
-def test_the_list_bands_a_student_who_left_as_none() -> None:
-    leave(student(wksa_id="123-4-908", date_of_birth=date(2012, 1, 1)))
+def test_the_list_shows_a_student_who_left_as_they_were() -> None:
+    subject = leave(student(wksa_id="123-4-908", date_of_birth=date(2012, 1, 1)))
     client = _client("leave-list@example.com")
 
     rows = client.get("/api/students/", {"status": "LEFT"}).json()["results"]
 
     assert [(row["full_name"], row["age_band"]) for row in rows] == [
-        (FORMER_STUDENT_NAME, None),
+        (subject.full_name, subject.age_band),
     ]

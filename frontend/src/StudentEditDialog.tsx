@@ -7,20 +7,17 @@ import { Dialog } from "./Dialog";
 import { requiredErrors, STUDENT_LABELS, type useServerForm } from "./forms";
 import { StudentFields, type StudentValues } from "./StudentFields";
 
-/** Correcting a student's record: WKSA ID, names and date of birth, checked here and by the server.
- * Reinstating a student who has left asks for the details leaving erased, and makes them active. */
+/** Correcting a student's record: WKSA ID, names and date of birth, checked here and by the server. */
 export function StudentEditDialog({
   student,
   form,
   saving,
-  reinstate = false,
   onSave,
   onClose,
 }: {
   student: StudentDetail;
   form: ReturnType<typeof useServerForm>;
   saving: boolean;
-  reinstate?: boolean;
   onSave: (changes: Parameters<typeof updateStudent>[1]) => void;
   onClose: () => void;
 }) {
@@ -28,7 +25,7 @@ export function StudentEditDialog({
     wksa_id: student.wksa_id,
     first_name: student.first_name,
     last_name: student.last_name,
-    date_of_birth: student.date_of_birth ?? "",
+    date_of_birth: student.date_of_birth,
   });
 
   function save(event: FormEvent) {
@@ -47,7 +44,6 @@ export function StudentEditDialog({
     }
 
     onSave({
-      ...(reinstate ? { status: "ACTIVE" as const } : {}),
       // Sent only when changed: the server allows one change, a student ID
       // to the black belt ID, and refuses any other.
       ...(details.wksa_id !== student.wksa_id ? { wksa_id: details.wksa_id } : {}),
@@ -58,21 +54,13 @@ export function StudentEditDialog({
   }
 
   return (
-    <Dialog
-      title={reinstate ? "Reinstate student" : "Edit student record"}
-      closeLabel="Close dialog"
-      onClose={onClose}
-      canClose={!saving}
-    >
-      {reinstate && (
-        <p>Their name and date of birth were erased when they left. Enter them to make them active again.</p>
-      )}
+    <Dialog title="Edit student record" closeLabel="Close dialog" onClose={onClose} canClose={!saving}>
       {form.banner && <Alert className="form-alert">{form.banner}</Alert>}
 
       <form className="stack" onSubmit={save} noValidate>
         <div className="stack">
           <StudentFields
-            parts={reinstate ? ["names", "date_of_birth"] : ["wksa_id", "names", "date_of_birth"]}
+            parts={["wksa_id", "names", "date_of_birth"]}
             values={details}
             onChange={(changes) => setDetails((current) => ({ ...current, ...changes }))}
             form={form}
@@ -91,7 +79,7 @@ export function StudentEditDialog({
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={saving}>
-            {saving ? "Saving…" : reinstate ? "Reinstate" : "Save changes"}
+            {saving ? "Saving…" : "Save changes"}
           </Button>
         </div>
       </form>

@@ -205,8 +205,8 @@ def _prepare_link(
         # Linked there already, every record with them: nothing to record.
         return None
     if student.status == Student.Status.LEFT:
-        # Their records keep them, but a record written with their name is
-        # never linked to an erased student.
+        # Their records keep them, but their record is closed: nothing new is
+        # linked to it until they are reinstated.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     if not replace and any(r.student_id not in (None, student.pk) for r in records):
         raise ValidationError({"student": [LINKED_ELSEWHERE_MESSAGE]})

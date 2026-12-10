@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { requiredErrors, STUDENT_LABELS, type useServerForm } from "./forms";
 import { StudentFields, type StudentValues } from "./StudentFields";
+import { StripesBeforeField } from "./StripesBeforeField";
 
 /** Correcting a student's record: WKSA ID, names and date of birth, checked here and by the server. */
 export function StudentEditDialog({
@@ -27,6 +28,7 @@ export function StudentEditDialog({
     last_name: student.last_name,
     date_of_birth: student.date_of_birth,
   });
+  const [stripesBefore, setStripesBefore] = useState(String(student.stripes_before ?? 0));
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -50,6 +52,10 @@ export function StudentEditDialog({
       first_name: details.first_name.trim(),
       last_name: details.last_name.trim(),
       date_of_birth: details.date_of_birth,
+      // Sent only when changed: once fixed, the server refuses any change.
+      ...(student.can_set_stripes_before && stripesBefore !== String(student.stripes_before ?? 0)
+        ? { stripes_before: stripesBefore === "" ? 0 : Number(stripesBefore) }
+        : {}),
     });
   }
 
@@ -72,6 +78,14 @@ export function StudentEditDialog({
             }
             focusFirstName
           />
+          {student.can_set_stripes_before && (
+            <StripesBeforeField
+              value={stripesBefore}
+              onChange={setStripesBefore}
+              error={form.errorFor("stripes_before")}
+              disabled={saving}
+            />
+          )}
         </div>
 
         <div className="action-row action-row--end">

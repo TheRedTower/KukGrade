@@ -1032,3 +1032,41 @@ def test_promotions_of_one_student_from_two_gradings_serialise() -> None:
     graded.refresh_from_db()
     assert graded.current_rank == rank("YELLOW_STRIPE")
     assert Promotion.objects.filter(student=graded).count() == 1
+
+
+def test_stripes_before_kukgrade_cannot_change_under_a_dbn_decision() -> None:
+    """A correction to a DBN's stripes from before KukGrade waits for a final
+    decision being made on them, then is refused: once decided, the stripe
+    numbers printed from that decision never change."""
+    dbn = student(current_rank=rank("DAHN_BO"))
+    session = grading_session(status=GradingSession.Status.OPEN)
+    built = candidate(session=session, student=dbn, testing_for_rank=rank("JKN"))
+    generated = assessment(candidate=built)
+    start_assessment(generated)
+    complete_assessment(generated)
+    transition_grading_session(session, GradingSession.Status.LOCKED)
+    built.refresh_from_db()
+    proposed = propose_for_candidate(
+        built,
+        CandidateOutcome.Outcome.PASS,
+        "Ready.",
+        user("race-stripes-proposer@example.com"),
+    )
+    decider = master("race-stripes-master@example.com")
+    editor = promoter("race-stripes-promoter@example.com")
+    stale_outcome = CandidateOutcome.objects.get(pk=proposed.pk)
+
+    finalising, correcting = interleave(
+        lambda: finalise_candidate_outcome(
+            stale_outcome, CandidateOutcome.Outcome.PASS, "Confirmed.", "", decider
+        ),
+        lambda: update_student(
+            Student.objects.get(pk=dbn.pk), stripes_before=3, actor=editor
+        ),
+        pause_first_at="gradings.outcome_services.record",
+    )
+
+    assert isinstance(finalising, CandidateOutcome)
+    refused(correcting, "These are fixed now")
+    dbn.refresh_from_db()
+    assert dbn.stripes_before == 0

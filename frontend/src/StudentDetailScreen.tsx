@@ -64,7 +64,7 @@ export function StudentDetailScreen() {
   const [statusError, setStatusError] = useState<string | null>(null);
 
   // Edit modal state
-  const editForm = useServerForm(["first_name", "last_name", "wksa_id", "date_of_birth"]);
+  const editForm = useServerForm(["first_name", "last_name", "wksa_id", "date_of_birth", "stripes_before"]);
 
   // Delete modal state
   const [deleteError, setDeleteError] = useState<string | null>(null);

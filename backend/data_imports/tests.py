@@ -1041,3 +1041,75 @@ def test_a_mapping_missing_a_needed_field_shows_the_row_waiting() -> None:
     )
     assert response.status_code == 200
     assert response.json()["row_counts"]["review_required"] == 1
+
+
+# --- stripes before KukGrade ---------------------------------------------
+
+
+def test_a_roster_gives_a_dbn_their_stripes_from_before_kukgrade() -> None:
+    admin = admin_user()
+    batch = upload_batch(
+        content=student_workbook(
+            [
+                ["123-4-510", "Robin", "Hale", "1990-01-01", "DBN", "ACTIVE", "3"],
+                ["123-4-511", "Sam", "Hale", "1991-01-01", "DBN", "ACTIVE", ""],
+            ]
+        ),
+        uploaded_by=admin,
+    )
+
+    commit_roster(batch, actor=admin, column_mapping=STANDARD_MAPPING)
+
+    assert Student.objects.get(wksa_id="123-4-510").stripes_before == 3
+    assert Student.objects.get(wksa_id="123-4-511").stripes_before == 0
+
+
+@pytest.mark.parametrize(
+    ("rank_text", "stripes", "message"),
+    [
+        ("DBN", "two", "Stripes before KukGrade 'two' is not a whole number."),
+        ("DBN", "-1", "Stripes before KukGrade '-1' is not a whole number."),
+        ("DBN", "²", "Stripes before KukGrade '²' is not a whole number."),
+        ("Red", "1", "Stripes before KukGrade: Only a DBN has stripes."),
+    ],
+)
+def test_a_roster_row_with_stripes_kukgrade_cannot_take_needs_a_fix(
+    rank_text: str, stripes: str, message: str
+) -> None:
+    batch = upload_batch(
+        content=student_workbook(
+            [["123-4-512", "Robin", "Hale", "1990-01-01", rank_text, "ACTIVE", stripes]]
+        )
+    )
+
+    row = check_roster(batch, column_mapping=STANDARD_MAPPING).rows[0]
+
+    assert row.outcome == "REVIEW_REQUIRED"
+    assert message in row.issues
+    assert row.issue_fields == ["stripes_before"]
+
+
+def test_a_stripes_column_is_never_taken_for_stripes_before_kukgrade() -> None:
+    assert "stripes_before" not in suggest_column_mapping(["Name", "Stripes"])
+    assert suggest_column_mapping(["Stripes Before KukGrade"]) == {
+        "stripes_before": "Stripes Before KukGrade"
+    }
+
+
+def test_only_a_dbn_row_has_stripes_to_fill_in() -> None:
+    batch = upload_batch(
+        content=student_workbook(
+            [
+                ["123-4-513", "Robin", "Hale", "1990-01-01", "DBN", "ACTIVE", ""],
+                ["123-4-514", "Sam", "Hale", "2012-01-01", "White", "ACTIVE", ""],
+                ["123-4-515", "Kit", "Hale", "2012-01-01", "Red", "ACTIVE", "1"],
+            ]
+        )
+    )
+    check_roster(batch, column_mapping=STANDARD_MAPPING)
+
+    values = dict(batch.rows.values_list("row_number", "values"))
+    assert values[2]["stripes_before"] == ""
+    assert "stripes_before" not in values[3]
+    # Kept to be cleared: the file gave a non-DBN a number.
+    assert values[4]["stripes_before"] == "1"

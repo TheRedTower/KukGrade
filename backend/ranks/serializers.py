@@ -30,6 +30,16 @@ class RankSerializer(ModelSerializer):
         ),
     )
 
+    earns_stripes = serializers.SerializerMethodField(
+        help_text=(
+            "True for DBN: a student at this rank grades for stripes, and may "
+            "hold stripes from before KukGrade."
+        ),
+    )
+
+    def get_earns_stripes(self, rank: Rank) -> bool:
+        return rank.category == Rank.Category.BLACK_BELT_CANDIDATE
+
     class Meta:
         model = Rank
         fields = (
@@ -42,5 +52,6 @@ class RankSerializer(ModelSerializer):
             "stripe_count",
             "next_rank",
             "has_syllabus",
+            "earns_stripes",
         )
         read_only_fields = fields

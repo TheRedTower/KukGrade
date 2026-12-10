@@ -224,7 +224,8 @@ def stripe_name(candidate: GradingCandidate) -> str:
     """The stripe a passed grading taken as DBN made, as the PDFs name it:
     "Stripe 3", or "Stripe 5+" past five. Counted in the order the stripes
     were decided, so a pass recorded later for an earlier date never
-    renumbers a stripe already awarded."""
+    renumbers a stripe already awarded. Numbered on from the stripes the
+    student earned before KukGrade."""
     decided = candidate.outcome.decided_at
     # shortcut: one query per passed DBN on a PDF; a grading holds a handful,
     # annotate the candidates if one ever holds dozens.
@@ -235,7 +236,7 @@ def stripe_name(candidate: GradingCandidate) -> str:
             | Q(outcome__decided_at=decided, pk__lte=candidate.pk)
         )
         .count()
-    )
+    ) + candidate.student.stripes_before
     return f"Stripe {SHOWN_STRIPES}+" if number > SHOWN_STRIPES else f"Stripe {number}"
 
 
@@ -250,8 +251,9 @@ def short_of_readiness(percent: int | None) -> bool:
 
 
 def with_stripes(students: QuerySet[Student]) -> QuerySet[Student]:
-    """Annotate `stripes`: the passed gradings each student took as DBN - a
-    stripe each, never a promotion."""
+    """Annotate `stripes`: the stripes each student earned before KukGrade
+    and the passed gradings they took as DBN - a stripe each, never a
+    promotion."""
     passes = (
         GradingCandidate.objects.filter(_STRIPE, student=OuterRef("pk"))
         .order_by()
@@ -259,7 +261,9 @@ def with_stripes(students: QuerySet[Student]) -> QuerySet[Student]:
         .annotate(count=Count("pk"))
         .values("count")
     )
-    return students.annotate(stripes=Coalesce(Subquery(passes), 0))
+    return students.annotate(
+        stripes=Coalesce(Subquery(passes), 0) + F("stripes_before")
+    )
 
 
 def with_readiness(students: QuerySet[Student]) -> QuerySet[Student]:

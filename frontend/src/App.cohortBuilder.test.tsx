@@ -65,6 +65,7 @@ describe("Build Grading Cohort & Bulk Candidate Registration (/gradings/:id/regi
       stripe_count: 0,
       next_rank: 2,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 2,
@@ -76,6 +77,7 @@ describe("Build Grading Cohort & Bulk Candidate Registration (/gradings/:id/regi
       stripe_count: 1,
       next_rank: 3,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 3,
@@ -87,6 +89,7 @@ describe("Build Grading Cohort & Bulk Candidate Registration (/gradings/:id/regi
       stripe_count: 0,
       next_rank: null,
       has_syllabus: true,
+      earns_stripes: false,
     },
   ];
 

@@ -25,6 +25,7 @@ let mockCurrentUser: AuthUser = {
   can_reconcile_imported_history: false,
   can_delete_students: false,
   can_read_audit_log: true,
+  can_set_stripes_before: false,
   must_change_password: false,
 };
 
@@ -425,6 +426,7 @@ describe("PromotionLedgerScreen", () => {
       can_reconcile_imported_history: false,
       can_delete_students: false,
       can_read_audit_log: true,
+      can_set_stripes_before: false,
       must_change_password: false,
     };
 

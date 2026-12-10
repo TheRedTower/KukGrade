@@ -96,7 +96,11 @@ from students.models import (
     RetiredWksaId,
     Student,
 )
-from students.services import NewStudent, create_students
+from students.services import (
+    STRIPES_BEFORE_NOT_DBN,
+    NewStudent,
+    create_students,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +121,7 @@ _SOURCE_FILE_GONE = (
 _MAPPING_FIRST = "Match the file's columns to KukGrade's fields first."
 _NO_SUCH_COLUMN = "The file has no column named {columns}."
 STATUS_NOT_RECOGNISED = "Status {status!r} is not recognised."
+STRIPES_NOT_A_NUMBER = "Stripes before KukGrade {stripes!r} is not a whole number."
 RETURNING_STUDENT_MESSAGE = (
     "This ID belongs to a student who has left. Reinstate them on their page."
 )
@@ -806,6 +811,10 @@ class StudentImportRowResult:
     current_rank_id: int | None
     current_rank_code: str | None
     status: str
+    stripes_before_text: str = ""
+    stripes_before: int = 0
+    # Whether the rank is DBN, the only rank that holds stripes.
+    dbn: bool = False
     issues: list[str] = field(default_factory=list)
     # The fields the issues are about, so a screen can mark them.
     issue_fields: list[str] = field(default_factory=list)
@@ -1008,6 +1017,7 @@ def _classify_student_row(
     last_name = text("last_name")
     status_text = text("status").upper() or Student.Status.ACTIVE
     rank_text = text("current_rank")
+    stripes_text = text("stripes_before")
     dob_raw = _row_value(values, correction, "date_of_birth")
 
     dob_display = cell_text(dob_raw)
@@ -1041,6 +1051,14 @@ def _classify_student_row(
         if wksa_id not in existing_wksa_ids and wksa_id not in replaced_wksa_ids:
             issue("status", LEFT_NOT_IMPORTED)
         status_text = Student.Status.INACTIVE
+
+    # A spreadsheet number arrives as "3" or "3.0".
+    whole = stripes_text.removesuffix(".0")
+    stripes = int(whole) if whole.isdecimal() and int(whole) < 100 else None
+    if stripes is None and stripes_text:
+        issue("stripes_before", STRIPES_NOT_A_NUMBER.format(stripes=stripes_text))
+    elif stripes and rank and rank.category != Rank.Category.BLACK_BELT_CANDIDATE:
+        issue("stripes_before", _labelled("stripes_before", STRIPES_BEFORE_NOT_DBN))
 
     for name, message in _student_model_issues(
         wksa_id=wksa_id,
@@ -1091,6 +1109,9 @@ def _classify_student_row(
         current_rank_id=rank.id if rank else None,
         current_rank_code=rank.code if rank else None,
         status=status_text,
+        stripes_before_text=stripes_text,
+        stripes_before=stripes or 0,
+        dbn=rank is not None and rank.category == Rank.Category.BLACK_BELT_CANDIDATE,
         issues=issues,
         issue_fields=sorted(issue_fields),
     )
@@ -1185,11 +1206,12 @@ def _excluded_roster_row(
         current_rank_id=None,
         current_rank_code=None,
         status=text("status"),
+        stripes_before_text=text("stripes_before"),
     )
 
 
 def _roster_values(result: StudentImportRowResult) -> dict[str, str]:
-    return {
+    values = {
         "wksa_id": result.wksa_id,
         "first_name": result.first_name,
         "last_name": result.last_name,
@@ -1197,6 +1219,11 @@ def _roster_values(result: StudentImportRowResult) -> dict[str, str]:
         "current_rank": result.current_rank_text,
         "status": result.status,
     }
+    # A DBN's field alone: another rank's row has it only to clear a number
+    # the file gave it.
+    if result.dbn or result.stripes_before_text:
+        values["stripes_before"] = result.stripes_before_text
+    return values
 
 
 def _require_mapping(locked: ImportBatch) -> None:
@@ -1459,6 +1486,7 @@ def commit_student_import(
                 date_of_birth=row.date_of_birth,
                 current_rank=rank,
                 status=row.status,
+                stripes_before=row.stripes_before,
                 extra_information=tuple(
                     extra_values(raw_by_row[row.row_number], extra_columns).items(),
                 ),

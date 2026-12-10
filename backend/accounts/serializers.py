@@ -88,12 +88,23 @@ class UserSerializer(AuthorityFields, ModelSerializer):
     # Not a single permission: the audit-log rule, computed by the same
     # function the API and admin enforce it with.
     can_read_audit_log = serializers.SerializerMethodField()
+    can_set_stripes_before = serializers.SerializerMethodField(
+        help_text=(
+            "Whether they may enter a DBN's stripes from before KukGrade: an "
+            "administrator or the Master."
+        ),
+    )
 
     def get_full_name(self, user: User) -> str:
         return name_of(user)
 
     def get_can_read_audit_log(self, user: User) -> bool:
         return can_view_audit_log(user)
+
+    def get_can_set_stripes_before(self, user: User) -> bool:
+        from students.services import may_set_stripes_before
+
+        return may_set_stripes_before(user)
 
     class Meta:
         model = User
@@ -113,6 +124,7 @@ class UserSerializer(AuthorityFields, ModelSerializer):
             "can_reconcile_imported_history",
             "can_delete_students",
             "can_read_audit_log",
+            "can_set_stripes_before",
             "must_change_password",
         )
         read_only_fields: tuple[str, ...] = fields

@@ -342,6 +342,24 @@ describe("Checking, fixing and saving a roster", () => {
     expect(await screen.findByRole("heading", { name: "Row 9 · Noah Finch" })).toBeInTheDocument();
   });
 
+  it("asks for stripes from before KukGrade on a DBN's row only", async () => {
+    const stripes = { field: "stripes_before", name: "Stripes before KukGrade", needed: false, whole_file: false };
+    api.getDataImportBatch.mockResolvedValue({ ...needing, target_fields: [...needing.target_fields, stripes] });
+    const dbn = row({
+      ...attention,
+      row_number: 9,
+      values: { ...attention.values, current_rank: "DBN", stripes_before: "" },
+    });
+    rowsNeedingAFix(attention, dbn);
+
+    renderAt("/imports/7?step=row&row=6");
+    expect(await screen.findByRole("heading", { name: "Row 6 · Ella Moss" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Stripes before KukGrade, row 6")).not.toBeInTheDocument();
+
+    renderAt("/imports/7?step=row&row=9");
+    expect(await screen.findByLabelText("Stripes before KukGrade, row 9")).toBeInTheDocument();
+  });
+
   it("reaches every row to fix with Next, past the first page of them", async () => {
     const user = userEvent.setup();
     const far = row({ ...attention, row_number: 250, values: { ...attention.values, first_name: "Ada" } });

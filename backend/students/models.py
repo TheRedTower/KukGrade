@@ -80,6 +80,9 @@ class Student(models.Model):
     # can show just its students; blank for one added by hand. By number for
     # the reason StudentExtraInfo.source_import is.
     source_import = models.PositiveIntegerField(null=True, blank=True)
+    # Stripes a DBN earned before KukGrade; every stripe count adds them
+    # (gradings.read_models). Set, and fixed, by students.services.
+    stripes_before = models.PositiveSmallIntegerField(default=0)
     # When the status last changed: the clock for becoming Left.
     status_changed_at = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)

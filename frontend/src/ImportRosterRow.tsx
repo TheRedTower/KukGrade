@@ -71,6 +71,8 @@ export function RosterRowEditor({
       ) : null}
       <div className="ix-field-grid">
         {batch.target_fields.map((field) => {
+          // The server gives a row its stripes only when it is a DBN's (or holds a number to clear).
+          if (field.field === "stripes_before" && !(field.field in row.values)) return null;
           const value = row.values[field.field] ?? "";
           const bad = row.issue_fields.includes(field.field);
           const corrected = row.corrected_fields.includes(field.field);

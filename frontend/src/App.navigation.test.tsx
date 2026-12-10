@@ -232,8 +232,8 @@ describe("The sidebar", () => {
 
     render(<App />);
 
-    expect(await screen.findByText("KukGrade 0.4.1")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "KukGrade 0.4.1" })).toBeNull();
+    expect(await screen.findByText("KukGrade 0.4.2")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "KukGrade 0.4.2" })).toBeNull();
     const about = screen.getAllByRole("link", { name: "About" }).find((link) => link.closest(".nav-about-line"));
     expect(about).toHaveAttribute("href", "/settings/about");
     const github = screen.getByRole("link", { name: /^GitHub/ });
@@ -254,7 +254,7 @@ describe("The sidebar", () => {
 
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByRole("link", { name: "Students" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "About KukGrade, version 0.4.1" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "About KukGrade, version 0.4.2" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /KukGrade on GitHub/ })).toHaveAttribute("target", "_blank");
     expect(screen.queryByText("Casey")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();

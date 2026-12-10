@@ -144,7 +144,11 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   up to "5 stripes", then "5+ stripes", with how ready they are: the share of the syllabus
   through JKN met at their latest grading as DBN ("82% ready"), or "No grading yet". Stripes
   count gradings run in KukGrade, as an imported record does not say which rank the student
-  held. Each grading taken as DBN shows how much of the syllabus through JKN they met, with a
+  held, plus the stripes a DBN earned before KukGrade: an administrator or the Master enters
+  those when adding the student, on their record, or in a roster import's "Stripes before
+  KukGrade" column, and can correct them until a grading the student took as DBN has its
+  final decision. Then they are fixed, so the next stripe follows on from them ("Stripe 4"
+  after three) and a printed number never changes. Each grading taken as DBN shows how much of the syllabus through JKN they met, with a
   warning below the 75% a first national testing needs (never a block). A DBN's grading record
   PDF names the stripe it made ("Stripe 3, not a promotion") and that share against the 75%;
   the session summary reads "Stripe 3 · 82%".

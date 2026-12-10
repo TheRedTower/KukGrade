@@ -279,6 +279,8 @@ def test_current_user_returns_authenticated_user() -> None:
         "can_delete_students": False,
         # A Master may read the audit log.
         "can_read_audit_log": True,
+        # Neither an administrator nor holding the promote authority.
+        "can_set_stripes_before": False,
         "must_change_password": False,
     }
 

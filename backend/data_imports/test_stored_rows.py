@@ -668,7 +668,8 @@ def test_a_roster_row_serves_its_cells_and_each_field_as_the_file_has_it() -> No
     (served,) = results(client_for(admin).get(f"{BASE}{batch.pk}/rows/"))
 
     assert served["cells"] == dict(
-        zip(STANDARD_MAPPING.values(), BAD_DATE, strict=True)
+        # The file has no stripes column cell in the row: blank.
+        zip(STANDARD_MAPPING.values(), [*BAD_DATE, ""], strict=True)
     )
     assert served["file_values"]["date_of_birth"] == "not a date"
     assert served["values"]["date_of_birth"] == "2012-05-01"

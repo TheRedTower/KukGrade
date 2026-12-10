@@ -14,6 +14,8 @@ import { useRanksQuery, useSiteSettingsQuery } from "./queries";
 import "./StudentScreens.css";
 import { LockIcon } from "./Icons";
 import { Button } from "./Button";
+import { useAuth } from "./auth";
+import { StripesBeforeField } from "./StripesBeforeField";
 
 export function AddStudentScreen() {
   const navigate = useNavigate();
@@ -30,10 +32,12 @@ export function AddStudentScreen() {
   });
   const [currentRank, setCurrentRank] = useState<number | null>(null);
   const [status, setStatus] = useState<StudentStatus>("ACTIVE");
+  const [stripesBefore, setStripesBefore] = useState("");
+  const canSetStripes = Boolean(useAuth().user?.can_set_stripes_before);
   const studentStatuses = useChoices().student_statuses;
 
   // What the server and the browser's own checks say about the form.
-  const form = useServerForm(["first_name", "last_name", "wksa_id", "date_of_birth", "current_rank"]);
+  const form = useServerForm(["first_name", "last_name", "wksa_id", "date_of_birth", "current_rank", "stripes_before"]);
 
   const createMutation = useMutation({
     mutationFn: (payload: Parameters<typeof createStudent>[0]) => createStudent(payload),
@@ -62,6 +66,8 @@ export function AddStudentScreen() {
     }
     return null;
   }, [currentRank, ranks]);
+  // Only a DBN holds stripes, and only some accounts may enter them.
+  const askStripes = canSetStripes && Boolean(ranks.find((r) => r.id === effectiveRankId)?.earns_stripes);
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -89,6 +95,7 @@ export function AddStudentScreen() {
       date_of_birth: details.date_of_birth,
       current_rank: effectiveRankId!,
       status,
+      ...(askStripes && stripesBefore !== "" ? { stripes_before: Number(stripesBefore) } : {}),
     });
   }
 
@@ -173,6 +180,15 @@ export function AddStudentScreen() {
               )}
             </Field>
           </div>
+
+          {askStripes && (
+            <StripesBeforeField
+              value={stripesBefore}
+              onChange={setStripesBefore}
+              error={form.errorFor("stripes_before")}
+              disabled={isSubmitting}
+            />
+          )}
         </div>
 
         {/* Actions Row */}

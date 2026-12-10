@@ -194,7 +194,9 @@ def test_rank_api_returns_active_ranks_in_progression_order() -> None:
         "stripe_count": 0,
         "next_rank": Rank.objects.get(code="YELLOW_STRIPE").id,
         "has_syllabus": False,
+        "earns_stripes": False,
     }
+    assert [rank["code"] for rank in payload if rank["earns_stripes"]] == ["DAHN_BO"]
     assert payload[-1]["next_rank"] is None
 
 

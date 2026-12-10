@@ -63,6 +63,7 @@ LABELS: dict[str, str] = {
     "wksa_id": "WKSA ID",
     "previous_wksa_ids": "Earlier WKSA IDs",
     "current_rank": "Rank",
+    "stripes_before": "Stripes before KukGrade",
     "field": "Which rank",
     "source_text": "Written in the file",
     "resolved_rank_code": "Matched to",

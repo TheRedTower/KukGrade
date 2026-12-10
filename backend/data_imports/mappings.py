@@ -18,10 +18,12 @@ STUDENT_TARGET_FIELDS: tuple[str, ...] = (
     "date_of_birth",
     "current_rank",
     "status",
+    "stripes_before",
 )
 
 # Each field's name on screen, and whether a student needs it - status
-# defaults to Active, so it is the only one a row may lack.
+# defaults to Active and stripes before KukGrade to none, so only they may be
+# missing.
 STUDENT_FIELD_LABELS: dict[str, str] = {
     "wksa_id": "WKSA ID",
     "first_name": "First name",
@@ -29,8 +31,9 @@ STUDENT_FIELD_LABELS: dict[str, str] = {
     "date_of_birth": "Date of birth",
     "current_rank": "Rank",
     "status": "Status",
+    "stripes_before": "Stripes before KukGrade",
 }
-STUDENT_OPTIONAL_FIELDS: frozenset[str] = frozenset({"status"})
+STUDENT_OPTIONAL_FIELDS: frozenset[str] = frozenset({"status", "stripes_before"})
 
 # The header row of the standard roster template the import screen offers.
 # Each is one suggest_column_mapping recognises (data_imports/tests.py).
@@ -41,6 +44,7 @@ STANDARD_TEMPLATE_HEADERS: dict[str, str] = {
     "date_of_birth": "Date of Birth",
     "current_rank": "Current Rank",
     "status": "Status",
+    "stripes_before": "Stripes Before KukGrade",
 }
 
 # Fields one value can be given for the whole file, used where a row has
@@ -58,6 +62,8 @@ _HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     "date_of_birth": ("date of birth", "date_of_birth", "dob"),
     "current_rank": ("current rank", "current_rank", "belt", "rank"),
     "status": ("status",),
+    # Never a bare "stripes": a club's sheet may count coloured-belt stripes.
+    "stripes_before": ("stripes before kukgrade", "stripes_before"),
 }
 
 

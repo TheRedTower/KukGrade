@@ -2961,7 +2961,7 @@ export interface components {
             readonly outcome: components["schemas"]["StudentImportRowOutcomeEnum"];
             readonly outcome_display: string;
             readonly excluded: boolean;
-            /** @description The row's values by KukGrade field, as checked - for a roster wksa_id, first_name, last_name, date_of_birth, current_rank and status; for historical gradings name, period, current_rank, testing_for_rank, outcome, report, section and note. */
+            /** @description The row's values by KukGrade field, as checked - for a roster wksa_id, first_name, last_name, date_of_birth, current_rank and status, and stripes_before only for a DBN (or a number the file gave another rank, to clear); for historical gradings name, period, current_rank, testing_for_rank, outcome, report, section and note. */
             values: {
                 [key: string]: string;
             };
@@ -3782,6 +3782,8 @@ export interface components {
             date_of_birth?: string;
             current_rank?: number;
             status?: components["schemas"]["StudentStatusEnum"];
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
+            stripes_before?: number;
         };
         /**
          * @description PATCH /api/users/{id}/authority/.
@@ -3902,6 +3904,8 @@ export interface components {
             readonly next_rank: number | null;
             /** @description False for a rank with no syllabus recorded of its own (White, and the ranks above Jo Kyo Nim until their charts are in). Such a rank is left out of the syllabus screen and cannot be graded for. */
             readonly has_syllabus: boolean;
+            /** @description True for DBN: a student at this rank grades for stripes, and may hold stripes from before KukGrade. */
+            readonly earns_stripes: boolean;
         };
         /**
          * @description * `GRADING_RESULT` - Grading result
@@ -4057,7 +4061,7 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
-            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
+            /** @description The stripes a DBN has earned: those from before KukGrade and their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
             readonly stripes: number | null;
             /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
             readonly stripes_label: string | null;
@@ -4065,6 +4069,10 @@ export interface components {
             readonly readiness_percent: number | null;
             /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
             readonly short_of_readiness: boolean;
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
+            stripes_before?: number;
+            /** @description Whether the viewer may change stripes_before now: they may set it, the student is DBN, and no grading they took as DBN has its final decision yet. */
+            readonly can_set_stripes_before: boolean;
             /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
             readonly can_be_deleted: boolean;
             readonly age_band_display: string;
@@ -4116,7 +4124,7 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
-            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
+            /** @description The stripes a DBN has earned: those from before KukGrade and their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
             readonly stripes: number | null;
             /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
             readonly stripes_label: string | null;
@@ -4158,6 +4166,8 @@ export interface components {
             date_of_birth: string;
             current_rank: number;
             status?: components["schemas"]["StudentStatusEnum"];
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
+            stripes_before?: number;
         };
         /**
          * @description One of a set of choices, as every list of them is served: the value
@@ -4229,6 +4239,8 @@ export interface components {
             readonly can_reconcile_imported_history: boolean;
             readonly can_delete_students: boolean;
             readonly can_read_audit_log: boolean;
+            /** @description Whether they may enter a DBN's stripes from before KukGrade: an administrator or the Master. */
+            readonly can_set_stripes_before: boolean;
             readonly must_change_password: boolean;
         };
         /**

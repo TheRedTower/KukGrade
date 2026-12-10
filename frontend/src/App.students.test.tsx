@@ -116,6 +116,7 @@ describe("Students registry screen (/students)", () => {
         stripe_count: 0,
         next_rank: 2,
         has_syllabus: true,
+        earns_stripes: false,
       },
       {
         id: 2,
@@ -127,6 +128,7 @@ describe("Students registry screen (/students)", () => {
         stripe_count: 1,
         next_rank: 5,
         has_syllabus: true,
+        earns_stripes: false,
       },
       {
         id: 5,
@@ -138,6 +140,7 @@ describe("Students registry screen (/students)", () => {
         stripe_count: 0,
         next_rank: null,
         has_syllabus: true,
+        earns_stripes: false,
       },
     ] satisfies Rank[];
 
@@ -313,6 +316,7 @@ describe("Students registry screen (/students)", () => {
               stripe_count: 0,
               next_rank: null,
               has_syllabus: true,
+              earns_stripes: false,
             } satisfies Rank,
           ],
         });
@@ -399,6 +403,7 @@ describe("Add student screen (/students/new)", () => {
       stripe_count: 0,
       next_rank: 2,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 2,
@@ -410,6 +415,7 @@ describe("Add student screen (/students/new)", () => {
       stripe_count: 1,
       next_rank: 5,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 5,
@@ -421,6 +427,7 @@ describe("Add student screen (/students/new)", () => {
       stripe_count: 0,
       next_rank: null,
       has_syllabus: true,
+      earns_stripes: false,
     },
   ] satisfies Rank[];
 
@@ -794,6 +801,7 @@ describe("Student detail screen (/students/:id)", () => {
       stripe_count: 0,
       next_rank: 2,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 2,
@@ -805,6 +813,7 @@ describe("Student detail screen (/students/:id)", () => {
       stripe_count: 1,
       next_rank: 3,
       has_syllabus: true,
+      earns_stripes: false,
     },
     {
       id: 3,
@@ -816,6 +825,7 @@ describe("Student detail screen (/students/:id)", () => {
       stripe_count: 0,
       next_rank: null,
       has_syllabus: true,
+      earns_stripes: false,
     },
   ] satisfies Rank[];
 
@@ -842,6 +852,8 @@ describe("Student detail screen (/students/:id)", () => {
     readiness_percent: null,
     short_of_readiness: false,
     can_be_deleted: false,
+    stripes_before: 0,
+    can_set_stripes_before: false,
     age_band_display: "13-17",
     created_at: "2021-01-08T10:00:00Z",
   } satisfies StudentDetail;
@@ -1427,5 +1439,127 @@ describe("A student record that is not there", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Student record not found" })).toBeVisible();
+  });
+});
+
+describe("Stripes before KukGrade", () => {
+  const dbnRank = {
+    id: 9,
+    code: "DAHN_BO",
+    name: "Dahn Bo",
+    order: 11,
+    belt_colour: "BROWN",
+    stripe_colour: "BLACK",
+    stripe_count: 2,
+    next_rank: null,
+    has_syllabus: true,
+    earns_stripes: true,
+  } satisfies Rank;
+  const whiteRank = { ...dbnRank, id: 1, code: "W", name: "White Belt", order: 1, earns_stripes: false };
+  const master = { ...authUser, can_promote_student: true, can_set_stripes_before: true };
+  const dbn = {
+    id: 10,
+    wksa_id: "123-4-901",
+    wksa_id_can_change: true,
+    previous_wksa_ids: [],
+    extra_information: [],
+    first_name: "Robin",
+    last_name: "Hale",
+    full_name: "Robin Hale",
+    date_of_birth: "1990-01-01",
+    current_rank: 9,
+    current_rank_name: "Dahn Bo",
+    status: "ACTIVE",
+    status_display: "Active",
+    status_changed_at: "2021-01-08T10:00:00Z",
+    can_be_graded: true,
+    next_rank: null,
+    next_rank_name: null,
+    stripes: 1,
+    stripes_label: "1 stripe",
+    readiness_percent: null,
+    short_of_readiness: false,
+    can_be_deleted: false,
+    stripes_before: 1,
+    can_set_stripes_before: true,
+    age_band_display: "18+",
+    created_at: "2021-01-08T10:00:00Z",
+  } satisfies StudentDetail;
+
+  beforeEach(() => {
+    document.cookie = "csrftoken=test-csrf-token";
+    window.localStorage.setItem("kukgrade-has-signed-in", "true");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.cookie = "csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  });
+
+  function serveFor(user: typeof master, sent: unknown[]) {
+    stubFetch(async (url: string, options?: RequestInit) => {
+      if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+      if (url.includes("/api/auth/me/")) return jsonResponse(200, user);
+      if (url.includes("/api/ranks/")) return jsonResponse(200, page([whiteRank, dbnRank]));
+      if (url.includes("/rank-history/")) {
+        return jsonResponse(200, { student: 10, current_rank: 9, promotions: [] });
+      }
+      if (url.includes("/api/students/") && (options?.method === "POST" || options?.method === "PATCH")) {
+        sent.push(JSON.parse(String(options.body)));
+        return jsonResponse(options.method === "POST" ? 201 : 200, { ...dbn, stripes_before: 3 });
+      }
+      if (url.includes("/api/students/10/")) return jsonResponse(200, dbn);
+      return jsonResponse(404, {});
+    });
+  }
+
+  it("asks for them when adding a DBN, and sends them", async () => {
+    window.history.replaceState({}, "", "/students/new");
+    const sent: unknown[] = [];
+    serveFor(master, sent);
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Add student" })).toBeVisible();
+    expect(screen.queryByLabelText("Stripes before KukGrade")).not.toBeInTheDocument();
+    await user.selectOptions(await screen.findByLabelText(/Current rank/i), "9");
+    await user.type(screen.getByLabelText("Stripes before KukGrade"), "3");
+    await user.type(screen.getByLabelText(/First name/i), "Robin");
+    await user.type(screen.getByLabelText(/Last name/i), "Hale");
+    await user.type(screen.getByLabelText(/WKSA ID/i), "123-4-901");
+    await user.type(screen.getByLabelText(/Date of birth/i), "1990-01-01");
+    await user.click(screen.getByRole("button", { name: "Create student" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ current_rank: 9, stripes_before: 3 });
+  });
+
+  it("never asks an account that may not set them", async () => {
+    window.history.replaceState({}, "", "/students/new");
+    serveFor({ ...master, can_set_stripes_before: false }, []);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await screen.findByRole("option", { name: "Dahn Bo" });
+    await user.selectOptions(await screen.findByLabelText(/Current rank/i), "9");
+    expect(screen.queryByLabelText("Stripes before KukGrade")).not.toBeInTheDocument();
+  });
+
+  it("corrects them on the student record while the server allows it", async () => {
+    window.history.replaceState({}, "", "/students/10");
+    const sent: unknown[] = [];
+    serveFor(master, sent);
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Edit student" }));
+    const field = await screen.findByLabelText("Stripes before KukGrade");
+    expect(field).toHaveValue(1);
+    await user.clear(field);
+    await user.type(field, "3");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ stripes_before: 3 });
   });
 });

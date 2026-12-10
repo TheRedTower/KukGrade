@@ -253,7 +253,9 @@ class ImportRowSerializer(ModelSerializer):
         help_text=(
             "The row's values by KukGrade field, as checked - for a roster "
             "wksa_id, first_name, last_name, date_of_birth, current_rank and "
-            "status; for historical gradings name, period, current_rank, "
+            "status, and stripes_before only for a DBN (or a number the file "
+            "gave another rank, to clear); for historical gradings name, "
+            "period, current_rank, "
             "testing_for_rank, outcome, report, section and note."
         ),
     )

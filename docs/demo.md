@@ -23,7 +23,7 @@ services the application uses, so the audit log and the promotion ledger are gen
 - a DBN with two **stripes** from those gradings: the first short of the 75% of the syllabus a
   first national testing needs (shown as a warning in their history), the second past it;
   another DBN who failed well short of 75% (no stripe, and a warning beside their readiness on
-  the student list), and one with no grading yet;
+  the student list), and one with two stripes from before KukGrade and no grading yet;
 - a student who has **left**: inactive for five years, their details kept, ready to reinstate;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
   including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.

@@ -147,6 +147,8 @@ ROSTER: tuple[tuple[str, str, int, str], ...] = (
     # Never picked for a grading (pick() takes the lowest pk): "No grading yet".
     ("Ines", "Okafor", 41, "DAHN_BO"),
 )
+# Earned before the club used KukGrade, entered when they were added.
+STRIPES_BEFORE = {"Ines": 2}
 
 # Away from the club: a break, and one who has left. Neither can be picked for a
 # grading (a break blocks nothing in the app; the demo just does not use them).
@@ -297,6 +299,7 @@ def create_students(club: Club) -> None:
             date_of_birth=birthday(club.today, age, index),
             current_rank=ranks[rank_code],
             status=status,
+            stripes_before=STRIPES_BEFORE.get(first, 0),
             actor=club.administrator,
         )
     # Added when the club started using KukGrade, before the first grading

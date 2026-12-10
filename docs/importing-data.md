@@ -38,12 +38,14 @@ malformed file is refused rather than loaded.
 The standard layout is:
 
 ```
-WKSA ID | First Name | Last Name | Date of Birth | Current Rank | Status
+WKSA ID | First Name | Last Name | Date of Birth | Current Rank | Status | Stripes Before KukGrade
 ```
 
 Dates may be `YYYY-MM-DD`, `DD/MM/YYYY` or `DD-MM-YYYY`. `Current Rank` is matched
 to a rank's name or code (and common spellings such as "White Belt"); a rank marked
-doubtful ("Red stripe?") is held for you to decide. `Status` defaults to Active, and is Active or Inactive: a student becomes Left only after five years inactive, so a row marked Left is held for you to change or leave out.
+doubtful ("Red stripe?") is held for you to decide. `Status` defaults to Active, and is Active or Inactive: a student becomes Left only after five years inactive, so a row marked Left is held for you to change or leave out. `Stripes Before KukGrade` is
+optional: the stripes a DBN earned before the club used KukGrade, a whole number (blank is
+none); a number on any other rank is held for you to fix.
 
 An ID that already belongs to a student is **skipped, never updated**, so importing
 the same list twice is safe. A row whose ID belongs to a student who has left is pointed out: reinstate them on

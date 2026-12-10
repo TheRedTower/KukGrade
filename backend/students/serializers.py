@@ -29,7 +29,11 @@ from kukgrade.serializers import ModelSerializer
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
-from students.services import student_has_history
+from students.services import (
+    may_set_stripes_before,
+    stripes_before_fixed,
+    student_has_history,
+)
 from syllabus.models import AgeBand
 
 UNRESOLVED_RESULT = "Unresolved"
@@ -190,7 +194,8 @@ class StripeFields(serializers.Serializer):
 
     stripes = serializers.SerializerMethodField(
         help_text=(
-            "The stripes a DBN has earned: their passed gradings taken as DBN. "
+            "The stripes a DBN has earned: those from before KukGrade and their "
+            "passed gradings taken as DBN. "
             "Null when the student is not DBN or the account cannot see "
             "grading outcomes."
         ),
@@ -390,6 +395,23 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
         read_only=True,
         help_text="What an import's file said that KukGrade has no field for.",
     )
+    stripes_before = serializers.IntegerField(
+        min_value=0,
+        max_value=99,
+        required=False,
+        help_text=(
+            "Stripes a DBN earned before KukGrade, counted in `stripes`. Set by "
+            "an administrator or the Master until a grading they took as DBN "
+            "has its final decision."
+        ),
+    )
+    can_set_stripes_before = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may change stripes_before now: they may set "
+            "it, the student is DBN, and no grading they took as DBN has its "
+            "final decision yet."
+        ),
+    )
 
     class Meta:
         model = Student
@@ -415,6 +437,8 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "stripes_label",
             "readiness_percent",
             "short_of_readiness",
+            "stripes_before",
+            "can_set_stripes_before",
             "can_be_deleted",
             "age_band_display",
             "created_at",
@@ -432,6 +456,13 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user
         return user.has_perm(DELETE_STUDENT_PERMISSION) and not student_has_history(obj)
+
+    def get_can_set_stripes_before(self, obj: Student) -> bool:
+        return (
+            may_set_stripes_before(self.context["request"].user)
+            and obj.current_rank.category == Rank.Category.BLACK_BELT_CANDIDATE
+            and not stripes_before_fixed(obj.pk)
+        )
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:
         return wksa_ids.can_change(obj.wksa_id)

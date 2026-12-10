@@ -168,4 +168,5 @@ export const RANKS: Rank[] = [
   stripe_count: 0,
   next_rank: index + 2,
   has_syllabus: true,
+  earns_stripes: false,
 }));

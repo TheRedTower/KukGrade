@@ -56,6 +56,8 @@ const student = {
   readiness_percent: null,
   short_of_readiness: false,
   can_be_deleted: false,
+  stripes_before: 0,
+  can_set_stripes_before: false,
   age_band_display: "9-12",
   created_at: "2025-01-01T00:00:00Z",
 } satisfies StudentDetail;
@@ -109,6 +111,7 @@ describe("StudentDetailScreen delete action", () => {
       can_reconcile_imported_history: false,
       can_delete_students: false,
       can_read_audit_log: false,
+      can_set_stripes_before: false,
       must_change_password: false,
     };
 
@@ -135,6 +138,7 @@ describe("StudentDetailScreen delete action", () => {
       can_reconcile_imported_history: true,
       can_delete_students: true,
       can_read_audit_log: true,
+      can_set_stripes_before: false,
       must_change_password: false,
     };
   }

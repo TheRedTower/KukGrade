@@ -216,16 +216,17 @@ def stripes_label(count: int) -> str:
 
 def stripe_name(candidate: GradingCandidate) -> str:
     """The stripe a passed grading taken as DBN made, as the PDFs name it:
-    "Stripe 3", or "Stripe 5+" past five. Counted among the student's
-    passes at DBN in grading order, so it never changes later."""
-    held = candidate.session.grading_date
+    "Stripe 3", or "Stripe 5+" past five. Counted in the order the stripes
+    were decided, so a pass recorded later for an earlier date never
+    renumbers a stripe already awarded."""
+    decided = candidate.outcome.decided_at
     # shortcut: one query per passed DBN on a PDF; a grading holds a handful,
     # annotate the candidates if one ever holds dozens.
     number = (
         GradingCandidate.objects.filter(_STRIPE, student=candidate.student_id)
         .filter(
-            Q(session__grading_date__lt=held)
-            | Q(session__grading_date=held, pk__lte=candidate.pk)
+            Q(outcome__decided_at__lt=decided)
+            | Q(outcome__decided_at=decided, pk__lte=candidate.pk)
         )
         .count()
     )

@@ -24,6 +24,7 @@ from gradings.outcome_services import promote_candidate
 from gradings.read_models import (
     CandidateNextAction,
     candidate_next_action,
+    stripe_name,
     stripes_label,
 )
 from gradings.services import transition_grading_session
@@ -106,6 +107,15 @@ def test_each_passed_dbn_grading_is_a_stripe_beside_their_name() -> None:
 )
 def test_stripes_read_up_to_five_then_five_plus(count: int, label: str) -> None:
     assert stripes_label(count) == label
+
+
+def test_a_pass_recorded_later_for_an_earlier_date_never_renumbers_a_stripe() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    june = dbn_grading(dbn, on=date(2026, 6, 1))
+    march = dbn_grading(dbn, on=date(2026, 3, 1))
+
+    assert stripe_name(june) == "Stripe 1"
+    assert stripe_name(march) == "Stripe 2"
 
 
 def test_a_dbn_shows_their_stripes_and_readiness_on_the_list_and_their_page() -> None:

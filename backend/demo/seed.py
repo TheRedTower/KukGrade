@@ -62,7 +62,6 @@ from gradings.outcome_services import (
     finalise_candidate_outcome,
     promote_candidate,
     propose_for_candidate,
-    stage_final_decision,
 )
 from gradings.services import (
     apply_candidate_update,
@@ -721,15 +720,6 @@ def awaiting_decision(club: Club) -> GradingSession:
         Result.NOT_MET,
         "Watched the recording with the instructor: the form stopped short of the end.",
         club.master,
-    )
-    # Chosen on the board and not yet recorded: kept for the Master alone.
-    stage_final_decision(
-        CandidateOutcome.objects.get(candidate=candidates[0]),
-        Verdict.PASS,
-        "Agreed with the recommendation.",
-        "",
-        club.master,
-        revision=1,
     )
     backdate(session, marker)
     return session

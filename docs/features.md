@@ -350,7 +350,7 @@ a real club. See [demo.md](demo.md) for how to run it.
   the real ones, and any number of people can use the same account at once.
 - **A made-up club**, with a grading in every state: completed (with promotions and a Master
   override of a recommendation), locked and waiting for the final decision (with marks changed
-  before and after the lock, and a decision staged), open with assessments part way, planned
+  before and after the lock), open with assessments part way, planned
   with students not yet registered, and cancelled and archived. Its DBNs show stripes,
   readiness above and below 75%, and no grading yet.
 - **It resets itself** every few hours (`KUKGRADE_DEMO_RESET_HOURS`, default 6), so whatever

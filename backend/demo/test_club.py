@@ -38,7 +38,6 @@ from gradings.models import (
     GradingSession,
     LegacyGradingRecord,
     Promotion,
-    StagedDecision,
 )
 from gradings.read_models import READINESS_PERCENT
 from gradings.services import unsettled_registrations
@@ -321,20 +320,6 @@ def test_marks_changed_with_reasons_before_and_after_the_lock() -> None:
         assert change.item.assessed_at == change.changed_at
     # Still open to the Master: that candidate has no final decision yet.
     outcome = after.item.assessment.candidate.outcome
-    assert outcome.status == CandidateOutcome.Status.PROPOSED
-
-
-@pytest.mark.django_db
-def test_the_master_has_a_decision_staged_but_not_recorded() -> None:
-    client = sign_in("master@demo.example.com")
-    spring = session_named("Spring Grading")
-    staged = client.get(
-        "/api/gradings/outcomes/staged-decisions/",
-        {"session": spring.pk},
-    )
-    assert staged.status_code == 200, staged.content
-    assert len(staged.json()) == 1
-    outcome = StagedDecision.objects.get().outcome
     assert outcome.status == CandidateOutcome.Status.PROPOSED
 
 

@@ -28,8 +28,7 @@ services the application uses, so the audit log and the promotion ledger are gen
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
   including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.
   One mark was changed with a reason before the lock, the Master corrected another after it
-  (flagged "after the lock" on the board and the record), and one decision is staged on the
-  board, chosen and not yet recorded;
+  (flagged "after the lock" on the board and the record);
 - an **open** grading today, some assessments finished, some part way (with comments), some
   not started, and one candidate withdrawn;
 - a **cancelled** grading the administrator has archived (under "Archived gradings", ready to

@@ -19,9 +19,12 @@ from django.utils import timezone
 
 from accounts.models import User
 from accounts.permissions import (
+    AUTHORITY_REFUSALS,
+    CHANGE_SESSION_PERMISSION,
     DELETE_ANY_SESSION_PERMISSION,
     OVERRIDE_LOCKED_SESSION_PERMISSION,
 )
+from audit import recording
 from audit.models import AuditAction
 from audit.recording import grading_context, record, student_label
 from gradings.assessment_services import (
@@ -44,6 +47,7 @@ from gradings.models import (
     StagedDecision,
 )
 from gradings.service_support import each_independently, unique_violation_on
+from kukgrade import kept
 from ranks.models import Rank
 from students.models import Student
 from syllabus.age import resolve_age_band
@@ -112,21 +116,13 @@ def ranks_open_for_grading(age_band: str) -> list[int]:
     ]
 
 
-def validate_student_not_deleted(student: Student) -> None:
-    if student.deleted_at is not None:
-        raise ValidationError(
-            {"student": ["This student has been deleted and cannot be registered."]},
-        )
-
-
 def validate_student_can_be_graded(student: Student) -> None:
-    validate_student_not_deleted(student)
     if not student.can_be_graded:
         raise ValidationError(
             {
                 "student": [
                     "This student has left and cannot be registered for a "
-                    "grading. Set their status back to active or inactive first.",
+                    "grading. Reinstate them on their page first.",
                 ],
             },
         )
@@ -201,7 +197,7 @@ def validate_session_transition(
         # Locking ends grading: every result is recorded first, and the
         # session stays open for corrections until the instructors are done.
         incomplete = (
-            session.candidates.exclude(status=GradingCandidate.Status.WITHDRAWN)
+            session.candidates.not_withdrawn()
             .exclude(assessment__status=CandidateAssessment.Status.COMPLETED)
             .exists()
         )
@@ -238,7 +234,7 @@ def validate_session_transition(
         and next_status == GradingSession.Status.COMPLETED
     ):
         missing_finalised_outcome = (
-            session.candidates.exclude(status=GradingCandidate.Status.WITHDRAWN)
+            session.candidates.not_withdrawn()
             .filter(
                 Q(assessment__isnull=True)
                 | ~Q(assessment__status=CandidateAssessment.Status.COMPLETED)
@@ -277,7 +273,7 @@ def session_may_move_to(
     which says what is missing."""
     if target_status not in ALLOWED_SESSION_TRANSITIONS.get(session.status, set()):
         return False
-    if not actor.has_perm("gradings.change_gradingsession"):
+    if not actor.has_perm(CHANGE_SESSION_PERMISSION):
         return False
     if target_status == GradingSession.Status.CANCELLED and cancelling_needs_reason(
         session
@@ -289,7 +285,7 @@ def session_may_move_to(
 def validate_locked_session_override_actor(actor: User | None) -> None:
     if actor is None or not actor.has_perm(OVERRIDE_LOCKED_SESSION_PERMISSION):
         raise ValidationError(
-            {"actor": ["Locked session override authority is required."]}
+            {"actor": [AUTHORITY_REFUSALS[OVERRIDE_LOCKED_SESSION_PERMISSION]]}
         )
 
 
@@ -314,7 +310,7 @@ def transition_grading_session(
         session=locked_session,
     )
 
-    cancellation_reason = locked_session.cancellation_reason
+    previous_reason = cancellation_reason = locked_session.cancellation_reason
     if target_status == GradingSession.Status.CANCELLED and cancelling_needs_reason(
         locked_session
     ):
@@ -352,13 +348,13 @@ def transition_grading_session(
         f"{GradingSession.Status(previous_status).label} to "
         f"{GradingSession.Status(target_status).label}.",
         actor=actor,
-        metadata={
-            "before": {"status": previous_status},
-            "after": {
-                "status": target_status,
-                "cancellation_reason": cancellation_reason,
+        metadata=recording.changes(
+            {
+                "status": previous_status,
+                "cancellation_reason": previous_reason,
             },
-        },
+            {"status": target_status, "cancellation_reason": cancellation_reason},
+        ),
     )
     return locked_session
 
@@ -396,8 +392,8 @@ def with_session_progress(
     yet finalised.
     """
     registered = GradingCandidate.objects.filter(session=OuterRef("pk"))
-    withdrawn = registered.filter(status=GradingCandidate.Status.WITHDRAWN)
-    active = registered.exclude(status=GradingCandidate.Status.WITHDRAWN)
+    withdrawn = registered.withdrawn()
+    active = registered.not_withdrawn()
     completed = active.filter(
         assessment__status=CandidateAssessment.Status.COMPLETED,
     )
@@ -479,10 +475,10 @@ def update_grading_session(
             locked,
             f"Grading session {locked.title} updated.",
             actor=actor,
-            metadata={
-                "before": {field: before[field] for field in changed},
-                "after": {field: after[field] for field in changed},
-            },
+            metadata=recording.changes(
+                {field: before[field] for field in changed},
+                {field: after[field] for field in changed},
+            ),
         )
     if target_status is not None and target_status != locked.status:
         locked = transition_grading_session(
@@ -512,7 +508,7 @@ def candidate_can_be_withdrawn_after_lock(
     roster. The viewer's authority is passed in, so a list asks it once."""
     if not may_override or candidate.session.status != GradingSession.Status.LOCKED:
         return False
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_withdrawn:
         return False
     outcome = getattr(candidate, "outcome", None)
     return outcome is None or outcome.status != CandidateOutcome.Status.FINALISED
@@ -543,7 +539,7 @@ def withdraw_locked_candidate(
                 ],
             },
         )
-    if locked_candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if locked_candidate.is_withdrawn:
         raise ValidationError({"candidate": ["Candidate is already withdrawn."]})
     if reason not in GradingCandidate.WithdrawalReason.values:
         raise ValidationError(
@@ -569,7 +565,6 @@ def withdraw_locked_candidate(
         discarded_proposal = {
             "status": outcome.status,
             "proposed_outcome": outcome.proposed_outcome,
-            "proposal_notes": outcome.proposal_notes,
             "proposed_by": (
                 str(outcome.proposed_by_id) if outcome.proposed_by_id else None
             ),
@@ -593,7 +588,7 @@ def withdraw_locked_candidate(
         actor=actor,
         metadata={
             "reason": reason,
-            "note": locked_candidate.withdrawal_note,
+            "note_given": bool(locked_candidate.withdrawal_note),
             "discarded_proposal": discarded_proposal,
             **grading_context(locked_candidate),
         },
@@ -628,16 +623,18 @@ def unsettled_registrations() -> QuerySet[GradingCandidate]:
     """Registrations whose grading has not reached its result yet.
 
     Settled means withdrawn, in a cancelled session, or with a finalised
-    outcome that is a Fail or Conditional, or a Pass already promoted. Until
-    then the student's next rank is not known, so a second registration
+    outcome that is a Fail or Conditional, a Pass already promoted, or a Pass
+    taken as DBN - a stripe, not a rank (work/specs/black-belt-testing.md).
+    Until then the student's next rank is not known, so a second registration
     would test them for a rank they may already hold.
     """
     settled_by_outcome = Q(outcome__status=CandidateOutcome.Status.FINALISED) & (
         ~Q(outcome__final_outcome=CandidateOutcome.Outcome.PASS)
         | Q(promotion__isnull=False)
+        | Q(from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE)
     )
     return (
-        GradingCandidate.objects.exclude(status=GradingCandidate.Status.WITHDRAWN)
+        GradingCandidate.objects.not_withdrawn()
         .exclude(session__status=GradingSession.Status.CANCELLED)
         .exclude(settled_by_outcome)
     )
@@ -711,6 +708,11 @@ def validate_no_unsettled_registration(candidate: GradingCandidate) -> None:
         )
 
 
+SESSION_DELETE_ADMINISTRATORS_ONLY = (
+    "Only an administrator can delete a grading session. Cancel it instead."
+)
+
+
 def session_deletion_blocker(
     session: GradingSession,
     actor: User | None,
@@ -734,9 +736,14 @@ def session_deletion_blocker(
             ],
         }
     # Without final decisions an administrator may delete a session in any
-    # status; delete_grading_session's audit event is the trail.
-    if actor is not None and actor.has_perm(DELETE_ANY_SESSION_PERMISSION):
-        return None
+    # status; delete_grading_session's audit event is the trail. Nobody else
+    # deletes one: an instructor cancels it instead.
+    if actor is not None:
+        if actor.has_perm(DELETE_ANY_SESSION_PERMISSION):
+            return None
+        return {"session": [SESSION_DELETE_ADMINISTRATORS_ONLY]}
+    # With no one asking (a bulk delete in code), only a session that holds
+    # no work goes.
     if session.status not in {
         GradingSession.Status.DRAFT,
         GradingSession.Status.CANCELLED,
@@ -969,13 +976,10 @@ def update_candidate(
 
     withdrawing, reinstating = _withdrawal_change(candidate.status, status)
     if session_changed or rank_changed or reinstating:
-        # Checked on the locked student (apply_candidate_update): a deleted
-        # student's kept registration never becomes active again.
-        validate_student_not_deleted(candidate.student)
-    if reinstating:
-        # As registering checks: a student who has left is not put back on a
-        # grading until their status is active or inactive again.
+        # As registering checks: a student who has left is not put back on,
+        # or moved within, a grading until they are reinstated.
         validate_student_can_be_graded(candidate.student)
+    if reinstating:
         validate_no_unsettled_registration(candidate)
     # The rank is checked when it is chosen, so a registration whose student
     # was promoted elsewhere can still be withdrawn.
@@ -1071,12 +1075,12 @@ def delete_grading_session(session: GradingSession, actor: User | None = None) -
     # A session holding a final decision is refused by
     # validate_session_can_be_deleted, so there is no promotion to roll back
     # here. What remains is at most a proposal, which refuses ordinary
-    # delete(), so it is stripped first, the sanctioned bypass
-    # delete_candidate_assessment uses (the unbound base QuerySet.delete).
+    # delete(), so it is stripped first, as delete_candidate_assessment does.
     locked = lock_session(session.pk)
     validate_session_can_be_deleted(locked, actor=actor)
-    models.QuerySet.delete(
+    kept.bypass_delete(
         CandidateOutcome.objects.filter(candidate__session=locked),
+        reason="A deleted session's proposals go with it; it holds no decision.",
     )
 
     # Recorded before the row goes, so the event still carries its identity.
@@ -1401,8 +1405,7 @@ def apply_candidate_update(
         ),
         actor=actor,
         metadata={
-            "before": before,
-            "after": after,
+            **recording.changes(before, after),
             **grading_context(updated),
         },
     )

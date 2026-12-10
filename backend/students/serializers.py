@@ -5,6 +5,7 @@ from typing import Any, cast
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from accounts.permissions import DELETE_STUDENT_PERMISSION, VIEW_OUTCOME_PERMISSION
 from gradings.models import (
     CandidateOutcome,
     LegacyAttendance,
@@ -18,12 +19,17 @@ from gradings.read_models import (
     GradingStage,
     StudentGradingHistory,
     StudentRankTimeline,
+    short_of_readiness,
+    stripes_label,
     with_next_rank,
+    with_readiness,
+    with_stripes,
 )
 from kukgrade.serializers import ModelSerializer
+from ranks.models import Rank
 from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
-from students.services import student_deletion_blocker
+from students.services import student_has_history
 from syllabus.models import AgeBand
 
 UNRESOLVED_RESULT = "Unresolved"
@@ -104,6 +110,19 @@ class GradingHistoryItemSerializer(serializers.Serializer[GradingHistoryItem]):
     age_band_display = serializers.CharField(allow_blank=True)
     session_id = serializers.IntegerField(allow_null=True)
     candidate_id = serializers.IntegerField(allow_null=True)
+    syllabus_met_percent = serializers.IntegerField(
+        allow_null=True,
+        help_text=(
+            "For a grading taken as DBN, the share of the syllabus through JKN "
+            "met, as a whole percentage; null for any other grading."
+        ),
+    )
+    short_of_readiness = serializers.BooleanField(
+        help_text=(
+            "Whether a grading taken as DBN met less of the syllabus than a "
+            "first national testing needs. A warning, never a block."
+        ),
+    )
 
     def get_result_display(self, item: GradingHistoryItem) -> str:
         if item["attendance_status"] == LegacyAttendance.DID_NOT_ATTEND:
@@ -165,7 +184,75 @@ class NextRankFields(serializers.Serializer):
         return None if found is None else found[1]
 
 
-class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
+class StripeFields(serializers.Serializer):
+    """A DBN's stripes and readiness (gradings.read_models.with_stripes,
+    with_readiness). Null for any other rank."""
+
+    stripes = serializers.SerializerMethodField(
+        help_text=(
+            "The stripes a DBN has earned: their passed gradings taken as DBN. "
+            "Null when the student is not DBN or the account cannot see "
+            "grading outcomes."
+        ),
+    )
+    stripes_label = serializers.SerializerMethodField(
+        help_text=(
+            'The stripes as every screen shows them: "1 stripe" to "5 stripes", '
+            'then "5+ stripes". Null as stripes is.'
+        ),
+    )
+    readiness_percent = serializers.SerializerMethodField(
+        help_text=(
+            "The share of the syllabus through JKN a DBN met at their latest "
+            "finalised grading taken as DBN, as a whole percentage. Null when "
+            "the student is not DBN, has no such grading yet, or the account "
+            "cannot see grading outcomes."
+        ),
+    )
+    short_of_readiness = serializers.SerializerMethodField(
+        help_text=(
+            "Whether that share is less than a first national testing needs. "
+            "A warning, never a block."
+        ),
+    )
+
+    def _dbn(self, obj: Student) -> Student | None:
+        if obj.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE:
+            return None
+        # Stripes and readiness are read from grading results, so only for
+        # those who may see them, as the grading history is.
+        request = self.context.get("request")
+        if request is None or not request.user.has_perm(VIEW_OUTCOME_PERMISSION):
+            return None
+        if not hasattr(obj, "readiness"):
+            # A record just saved was not loaded through the annotated queryset.
+            fresh = with_readiness(
+                with_stripes(Student.objects.filter(pk=obj.pk))
+            ).get()
+            for name in ("stripes", "readiness"):
+                setattr(obj, name, getattr(fresh, name))
+        return obj
+
+    def get_stripes(self, obj: Student) -> int | None:
+        dbn = self._dbn(obj)
+        return None if dbn is None else int(dbn.stripes)  # type: ignore[attr-defined]
+
+    def get_stripes_label(self, obj: Student) -> str | None:
+        dbn = self._dbn(obj)
+        return None if dbn is None else stripes_label(dbn.stripes)  # type: ignore[attr-defined]
+
+    def get_readiness_percent(self, obj: Student) -> int | None:
+        dbn = self._dbn(obj)
+        if dbn is None:
+            return None
+        readiness: int | None = dbn.readiness  # type: ignore[attr-defined]
+        return readiness
+
+    def get_short_of_readiness(self, obj: Student) -> bool:
+        return short_of_readiness(self.get_readiness_percent(obj))
+
+
+class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     """The list representation. Deliberately excludes date of birth.
 
     Date of birth is the most sensitive field held, on people who may be
@@ -193,6 +280,10 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
             "eligible_for_session, otherwise today."
         ),
     )
+    full_name = serializers.CharField(
+        read_only=True,
+        help_text="Their first and last name.",
+    )
     age_band_display = serializers.SerializerMethodField()
     current_grading = serializers.SerializerMethodField(
         help_text=(
@@ -208,6 +299,7 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
             "wksa_id",
             "first_name",
             "last_name",
+            "full_name",
             "current_rank",
             "current_rank_code",
             "current_rank_name",
@@ -216,6 +308,10 @@ class StudentListSerializer(NextRankFields, ModelSerializer[Student]):
             "can_be_graded",
             "next_rank",
             "next_rank_name",
+            "stripes",
+            "stripes_label",
+            "readiness_percent",
+            "short_of_readiness",
             "age_band",
             "age_band_display",
             "current_grading",
@@ -254,7 +350,7 @@ class StudentExtraInfoSerializer(ModelSerializer[StudentExtraInfo]):
         read_only_fields = fields
 
 
-class StudentSerializer(NextRankFields, ModelSerializer[Student]):
+class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     """Detail, create and update.
 
     One serializer rather than three: create and update share every field,
@@ -277,17 +373,15 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "belt ID is still to come. Either form can be corrected."
         ),
     )
+    full_name = serializers.CharField(
+        read_only=True,
+        help_text="Their first and last name.",
+    )
     can_be_deleted = serializers.SerializerMethodField(
         help_text=(
-            "Whether the viewer may delete this student now: they may delete "
-            "students, and no grading the student is in is waiting for its "
-            "final decision."
-        ),
-    )
-    deletion_blocked_by = serializers.SerializerMethodField(
-        help_text=(
-            "Why the student cannot be deleted yet, naming the grading that "
-            "waits for its decision; null when nothing stands in the way."
+            "Whether the viewer may delete this student: they may delete "
+            "students, and nothing is recorded for the student (no grading, "
+            "promotion or imported record)."
         ),
     )
     previous_wksa_ids = PreviousWksaIdSerializer(many=True, read_only=True)
@@ -307,45 +401,37 @@ class StudentSerializer(NextRankFields, ModelSerializer[Student]):
             "extra_information",
             "first_name",
             "last_name",
+            "full_name",
             "date_of_birth",
             "current_rank",
             "current_rank_name",
             "status",
             "status_display",
+            "status_changed_at",
             "can_be_graded",
             "next_rank",
             "next_rank_name",
+            "stripes",
+            "stripes_label",
+            "readiness_percent",
+            "short_of_readiness",
             "can_be_deleted",
-            "deletion_blocked_by",
             "age_band_display",
-            "deleted_at",
             "created_at",
         )
         read_only_fields = (
             "id",
             "current_rank_name",
             "status_display",
+            "status_changed_at",
             "can_be_graded",
             "age_band_display",
-            "deleted_at",
             "created_at",
         )
 
-    def get_deletion_blocked_by(self, obj: Student) -> str | None:
-        # Asked by both fields; read once per record.
-        if not hasattr(obj, "_deletion_blocker"):
-            obj._deletion_blocker = (  # type: ignore[attr-defined]
-                None if obj.deleted_at is not None else student_deletion_blocker(obj)
-            )
-        return obj._deletion_blocker  # type: ignore[attr-defined,no-any-return]
-
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user
-        return (
-            obj.deleted_at is None
-            and user.has_perm("students.delete_student")
-            and self.get_deletion_blocked_by(obj) is None
-        )
+        return user.has_perm(DELETE_STUDENT_PERMISSION) and not student_has_history(obj)
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:
         return wksa_ids.can_change(obj.wksa_id)

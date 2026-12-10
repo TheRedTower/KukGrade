@@ -75,8 +75,9 @@ flowchart LR
    completed.
 8. **Complete.** A session can be completed when every candidate who was not withdrawn
    has a final decision.
-   - _Cancelling and deleting:_ a session that has recorded a final decision can no longer be
-     cancelled or deleted.
+   - _Cancelling and deleting:_ an instructor cancels a session; only an administrator can
+     delete one. A session that has recorded a final decision can no longer be cancelled or
+     deleted.
    - _Archiving:_ a completed or cancelled session can be archived by an administrator. It is
      hidden from the list of gradings (shown under "Archived gradings"), nothing is erased,
      and it can be restored.
@@ -118,9 +119,16 @@ marked as made-up data. A file that has left the app is the school's to keep saf
 ## Students
 
 - Records with name, date of birth, current rank and grade, status and ID.
-- Status is **Active**, **Inactive** (a temporary break; blocks nothing) or
-  **Left** (blocks registering for a grading). Both are reversible and history is
-  always kept. Missing a grading never marks a student as having left.
+- Status is **Active**, **Inactive** (a break of any length; blocks nothing) or **Left**.
+  Staff set Active and Inactive. Nobody sets Left by hand, and no import adds a student as
+  Left: a student becomes Left after **5 years Inactive**, checked every hour, once any
+  grading they are in has reached its result and they took no grading in those 5 years.
+  Leaving keeps everything: their details, WKSA ID, ranks, gradings, marks and what was typed
+  about them. A student who has left is out of the student list unless the Left status is
+  chosen (an import's results still show everyone it added), cannot be registered or changed,
+  and is reinstated in one click on their page, which makes them active again under the same
+  ID with everything as it was. Any status change restarts the five years. Missing a grading
+  never marks a student as having left.
 - IDs follow the school's pattern (such as `123-4-150`, set with `KUKGRADE_SCHOOL_PREFIX`)
   or the national black belt ID format (`A-12345`). Old IDs are remembered and never reused.
 - A student's page shows their rank history and a single timeline of every grading,
@@ -128,8 +136,18 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   their age band and, for a Conditional result, what is still required, and links
   to its assessment. An imported grading's outcome reads as the recommendation it was
   ("Recommended: Pass").
+- **DBN stripes.** A DBN grades in-house for stripes: a Pass taken as DBN is a stripe, never a
+  promotion (the promotion ledger refuses it), and settles the registration so they can be
+  graded again. Beside their rank, on the student list and their page, they read as "1 stripe"
+  up to "5 stripes", then "5+ stripes", with how ready they are: the share of the syllabus
+  through JKN met at their latest grading as DBN ("82% ready"), or "No grading yet". Stripes
+  count gradings run in KukGrade, as an imported record does not say which rank the student
+  held. Each grading taken as DBN shows how much of the syllabus through JKN they met, with a
+  warning below the 75% a first national testing needs (never a block). A DBN's grading record
+  PDF names the stripe it made ("Stripe 3, not a promotion") and that share against the 75%;
+  the session summary reads "Stripe 3 · 82%".
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
-- A withdrawn candidate whose student has since left cannot be reinstated until the student is set back to active or inactive, as a new registration would be refused.
+- A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
 - A student's rank cannot be edited while they are registered for a grading that has not reached its result: withdraw them first.
 - Search by name, ID (current or previous, with or without its hyphens), rank or status; filter by rank and status. See [Search](#search).
 
@@ -165,8 +183,8 @@ of past gradings, with a guided review before anything is saved. Past gradings a
 students, so they can be imported once the students are in. A student list runs through the same
 screens: what KukGrade found in the file, the things to check (its columns to match, then each
 row to fix or leave out on a page of its own), every row, and one save that adds the students
-once no row needs a fix. An upload that is abandoned is cleared once it is 24 hours old: each
-new upload clears the stale ones, and so does every start of the container. Past gradings come
+once no row needs a fix. An upload that is abandoned is cleared within an hour of turning 24
+hours old: the container clears the stale ones every hour, and each new upload does too. Past gradings come
 in sheet by sheet: uploading the whole workbook again brings in only its new sheets, a changed
 sheet only if chosen, and no record is ever added twice. Ranks and outcomes KukGrade can read
 are taken as read, and only what is left is listed to check, each one decision with "keep as
@@ -210,10 +228,10 @@ deletions and imports. Each event is written in the same database transaction as
 the change, so there is never an event for something that did not happen, nor a
 change without an event. Events cannot be edited or deleted through the app, the API or
 the admin. It stays attributed to a person even if their account is
-later deleted. New events never hold a student's name or date of birth: they
-name the student by WKSA ID and say which fields changed, and the screens add
-the student's current name while they exist. Older events can be cleaned on
-request ([Privacy](privacy.md)). An event's summary and details are written in the
+later deleted. Events never hold a student's name or date of birth, nor anything
+typed (notes, reasons, conditions): they name the student by WKSA ID and say which
+fields changed ("Notes: Changed"), the record holds the words, and the screens add
+the student's current name while they exist ([Privacy](privacy.md)). An event's summary and details are written in the
 words the screens use ("moved from Draft to Open", "Mark: Not assessed to Met"),
 never as stored codes or ids.
 
@@ -281,20 +299,22 @@ ranks were kept show the name alone, and no audit event is rewritten. An account
 (created, changed, authority, password, deleted) name it the same way and keep its email
 address in their details.
 
+<!-- permissions-table:start (manage.py write_permissions_table) -->
 <!-- prettier-ignore -->
-| Capability                                                                     |            Instructor             | Administrator | Master permissions |
-| ------------------------------------------------------------------------------ | :-------------------------------: | :-----------: | :----------------: |
-| View ranks, syllabus, students, history                                        |                 ✓                 |       ✓       |                    |
-| Add and edit students; manage sessions, candidates and assessments             |                 ✓                 |       ✓       |                    |
-| Propose or revise an outcome                                                   |                 ✓                 |       ✓       |                    |
-| **Make the final grading decision** (`can_make_final_grading_decision`)        |                                   |               |         ✓          |
-| **Promote a student** (`can_promote_student`)                                  |                                   |               |         ✓          |
-| **Withdraw a candidate from a locked session** (`can_override_locked_session`) |                                   |               |         ✓          |
-| Read the audit log                                                             | with `can_view_grading_audit_log` |       ✓       |         ✓          |
-| Manage users, roles and authority                                              |                                   |       ✓       |                    |
-| Import student rosters and past gradings; reconcile imported history           |                                   |       ✓       |                    |
-| Delete a user or student, or an assessment or session without final decisions  |                                   |       ✓       |                    |
-| Archive or restore a completed or cancelled session                            |                                   |       ✓       |                    |
+| Capability | Instructor | Administrator | Master permissions |
+| --- | :-: | :-: | :-: |
+| View ranks, syllabus, students, history | ✓ | ✓ |  |
+| Add and edit students; manage sessions, candidates and assessments | ✓ | ✓ |  |
+| Propose or revise an outcome | ✓ | ✓ |  |
+| **Make final grading decisions** (`can_make_final_grading_decision`) |  |  | ✓ |
+| **Promote students** (`can_promote_student`) |  |  | ✓ |
+| **Override locked sessions** (`can_override_locked_session`) |  |  | ✓ |
+| Read the audit log | with `can_view_grading_audit_log` | ✓ | ✓ |
+| Manage users, roles and authority |  | ✓ |  |
+| Import student rosters and past gradings; reconcile imported history |  | ✓ |  |
+| Delete a user or student, or an assessment or session without final decisions; archive or restore a completed or cancelled session |  | ✓ |  |
+
+<!-- permissions-table:end -->
 
 Notes:
 
@@ -305,17 +325,15 @@ Notes:
   Django admin site.
 - The Django admin site (a shell-only emergency tool, not served by the app) shows
   grading, student, rank and syllabus data but cannot add, change or delete it, so
-  every such change is checked and recorded by KukGrade. It still recovers accounts,
-  but deletes none: an account is deleted in KukGrade.
+  every such change is checked and recorded by KukGrade. The role groups are view-only
+  there too: their permissions are set in code by every migration. It still recovers
+  accounts, but deletes none: an account is deleted in KukGrade.
 - User-management events in the audit log are visible to administrators only.
 - Deleting never erases a recorded decision, and is itself audited.
-  - _A student_ is never deleted before their final decision: while any grading they are
-    in has not reached it (a Pass waits for its promotion), the student page names that
-    grading and offers no delete, and a delete asked for anyway is refused. Once it has, or once they are taken out, they can be
-    deleted: they leave the student list and searches, cannot be registered, and their
-    record is closed to changes, but it is kept, so every past grading, mark, decision and
-    promotion still shows who it was. Only a record with no grading history at all (added
-    by mistake, twice, or for testing) is erased, and its WKSA IDs are never given out again.
+  - _A student_ is deleted only when nothing is recorded for them (added by mistake, twice,
+    or for testing): the record is erased and its WKSA IDs are never given out again. A
+    student with any grading, promotion or imported record is kept, and becomes Left after
+    five years inactive (see [Students](#students)).
   - _A staff account_ that recorded anything is closed rather than erased: it can no longer
     sign in, leaves the staff list, and its email cannot be reused, while every comment,
     mark, proposal and decision keeps its name. One that recorded nothing is erased.
@@ -331,8 +349,10 @@ a real club. See [demo.md](demo.md) for how to run it.
   Administrator) with one click each. None is a superuser, so the permission boundaries are
   the real ones, and any number of people can use the same account at once.
 - **A made-up club**, with a grading in every state: completed (with promotions and a Master
-  override of a recommendation), locked and waiting for the final decision, open with
-  assessments part way, and planned with students not yet registered.
+  override of a recommendation), locked and waiting for the final decision (with marks changed
+  before and after the lock), open with assessments part way, planned
+  with students not yet registered, and cancelled and archived. Its DBNs show stripes,
+  readiness above and below 75%, and no grading yet.
 - **It resets itself** every few hours (`KUKGRADE_DEMO_RESET_HOURS`, default 6), so whatever
   visitors type does not last. The accounts stay, so nobody is signed out. A banner shows when.
 - **What is closed:** changing a password, changing accounts, and uploading files. First-time

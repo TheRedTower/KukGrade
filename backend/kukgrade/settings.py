@@ -161,6 +161,8 @@ INSTALLED_APPS = [
     "data_imports",
     "demo",
     "drf_spectacular",
+    # The kept records' refusals, in the database (kukgrade.kept).
+    "pgtrigger",
 ]
 
 MIDDLEWARE = [
@@ -338,8 +340,15 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
     ],
+    # Every viewset is checked against its own permission_map: an action it
+    # does not declare is refused, and a viewset with no map refuses
+    # everything. A view that is not a viewset has no actions to map, so it is
+    # refused to everyone until it names its own classes, as sign-in, health
+    # and the About pages do. DRF reads this when rest_framework.views first
+    # loads, and the class needs accounts.models: nothing loaded before the
+    # apps are ready may import a DRF view.
     "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticated",
+        "accounts.permissions.HasRequiredPermissions",
     ],
     "DEFAULT_RENDERER_CLASSES": _RENDERER_CLASSES,
     "EXCEPTION_HANDLER": "kukgrade.exceptions.custom_exception_handler",
@@ -349,13 +358,18 @@ REST_FRAMEWORK = {
     "DEFAULT_FILTER_BACKENDS": ["kukgrade.filtering.DeclaredQueryFilters"],
     # Scoped so it only throttles views that opt in with throttle_scope - a
     # view without one is never rate limited by this. Login, password change
-    # and first-administrator setup opt in to their own scopes.
+    # and first-administrator setup opt in to their own scopes, and so do the
+    # two heavy requests: a PDF export and an import upload. A signed-in
+    # request is counted per user, the rest per address.
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         # Visitors to the demo share a few addresses (an office, a school).
         "login": "60/min" if DEMO_MODE else "10/min",
         "password_change": "10/min",
         "setup": "10/min",
+        # Visitors to the demo share its accounts.
+        "pdf_export": "60/min" if DEMO_MODE else "20/min",
+        "import_upload": "10/min",
     },
     # How many proxies sit in front, each trusted: the client address is the
     # Nth-from-last X-Forwarded-For entry (see PROXY_HOPS). Zero ignores
@@ -391,6 +405,7 @@ SPECTACULAR_SETTINGS = {
         "GradingCandidateStatusEnum": "gradings.models.GradingCandidate.Status",
         "WithdrawalReasonEnum": "gradings.models.GradingCandidate.WithdrawalReason",
         "CandidateAssessmentStatusEnum": "gradings.models.CandidateAssessment.Status",
+        "CandidateProgressEnum": "gradings.models.CandidateProgress",
         "CandidateOutcomeStatusEnum": "gradings.models.CandidateOutcome.Status",
         "CandidateOutcomeOutcomeEnum": "gradings.models.CandidateOutcome.Outcome",
         "ResultEnum": "gradings.models.CandidateAssessmentItem.Result",

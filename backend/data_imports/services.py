@@ -90,7 +90,12 @@ from gradings.models import (
 from ranks.matching import active_rank_lookup, suggest_rank
 from ranks.models import Rank
 from students import wksa_ids
-from students.models import PreviousWksaId, RetiredWksaId, Student
+from students.models import (
+    YEARS_INACTIVE_BEFORE_LEFT,
+    PreviousWksaId,
+    RetiredWksaId,
+    Student,
+)
 from students.services import NewStudent, create_students
 
 logger = logging.getLogger(__name__)
@@ -112,6 +117,14 @@ _SOURCE_FILE_GONE = (
 _MAPPING_FIRST = "Match the file's columns to KukGrade's fields first."
 _NO_SUCH_COLUMN = "The file has no column named {columns}."
 STATUS_NOT_RECOGNISED = "Status {status!r} is not recognised."
+RETURNING_STUDENT_MESSAGE = (
+    "This ID belongs to a student who has left. Reinstate them on their page."
+)
+LEFT_NOT_IMPORTED = (
+    "A student is not added as Left: they become Left after "
+    f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive. Choose Active or Inactive, "
+    "or leave the row out."
+)
 STUDENTS_FIRST = (
     "Import your students first: past gradings are linked to students, and "
     "KukGrade has none yet."
@@ -209,7 +222,7 @@ def create_import_batch(
 
     Abandoned uploads hold personal data, so they do not wait for a scheduler:
     every upload expires the stale ones first (one cheap query when there are
-    none), and the container does the full sweep each time it starts. A failure
+    none), and the container does the full sweep at start and every hour. A failure
     clearing them never stops the upload.
     """
     try:
@@ -729,9 +742,14 @@ def void_import_records(
     the wrong file imported, since a record is never deleted. Each is voided
     as one alone would be, with its own event; records already voided are
     left as they are. Returns how many."""
+    # Read afresh, not from the copy passed in: a finished import never
+    # changes again (its database trigger), so what is read is what holds
+    # while the records are voided, without a lock on the batch.
+    current = ImportBatch.objects.filter(pk=batch.pk).first()
     if (
-        batch.kind != ImportBatch.Kind.LEGACY_GRADINGS
-        or batch.status != ImportBatch.Status.COMMITTED
+        current is None
+        or current.kind != ImportBatch.Kind.LEGACY_GRADINGS
+        or current.status != ImportBatch.Status.COMMITTED
     ):
         raise DjangoValidationError(
             {
@@ -970,7 +988,7 @@ def _classify_student_row(
     correction: dict[str, str],
     seen_wksa_ids: set[str],
     ranks: dict[str, Rank],
-    existing_wksa_ids: set[str],
+    existing_wksa_ids: dict[str, str],
     replaced_wksa_ids: dict[str, str],
     retired_wksa_ids: set[str],
 ) -> StudentImportRowResult:
@@ -1018,6 +1036,11 @@ def _classify_student_row(
     if status_text not in Student.Status.values:
         issue("status", STATUS_NOT_RECOGNISED.format(status=status_text))
         status_text = Student.Status.ACTIVE
+    elif status_text == Student.Status.LEFT:
+        # Said only of a row that would add a student; one already here is skipped.
+        if wksa_id not in existing_wksa_ids and wksa_id not in replaced_wksa_ids:
+            issue("status", LEFT_NOT_IMPORTED)
+        status_text = Student.Status.INACTIVE
 
     for name, message in _student_model_issues(
         wksa_id=wksa_id,
@@ -1047,6 +1070,9 @@ def _classify_student_row(
         )
         outcome = ImportRow.Outcome.SKIP_EXISTING
     elif wksa_id in existing_wksa_ids:
+        if existing_wksa_ids[wksa_id] == Student.Status.LEFT:
+            # Skipped all the same: an import never changes a student.
+            issue("wksa_id", RETURNING_STUDENT_MESSAGE)
         outcome = ImportRow.Outcome.SKIP_EXISTING
     elif issues:
         outcome = ImportRow.Outcome.REVIEW_REQUIRED
@@ -1091,8 +1117,9 @@ def _classify_roster(locked: ImportBatch) -> StudentImportPreview:
         for stored, values, correction in mapped
         if not stored.excluded
     } - {""}
-    existing_wksa_ids = set(
-        Student.objects.filter(wksa_id__in=wanted).values_list("wksa_id", flat=True),
+    # By status, so a student who has left is pointed out, not silently skipped.
+    existing_wksa_ids = dict(
+        Student.objects.filter(wksa_id__in=wanted).values_list("wksa_id", "status"),
     )
     # Old student IDs that a black belt ID replaced, by the ID now held.
     replaced_wksa_ids = dict(
@@ -1257,6 +1284,8 @@ def _save_column_mapping(
         ]
     elif status_default and status_default not in Student.Status.values:
         errors["defaults"] = [STATUS_NOT_RECOGNISED.format(status=status_default)]
+    elif status_default == Student.Status.LEFT:
+        errors["defaults"] = [LEFT_NOT_IMPORTED]
     elif rank_default and (rank_default_found is None or rank_default_doubtful):
         errors["defaults"] = [f"{rank_default!r} is not a rank KukGrade recognises."]
     if errors:

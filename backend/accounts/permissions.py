@@ -14,14 +14,19 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from django.contrib.auth.models import AnonymousUser, Permission
 from django.db.models import F
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
-from rest_framework.views import APIView
 
 from accounts.models import User
+
+if TYPE_CHECKING:
+    # Only a type here: the project default names this module, and DRF reads
+    # that default while rest_framework.views is still loading.
+    from rest_framework.views import APIView
 
 FINAL_GRADING_DECISION_PERMISSION = "gradings.can_make_final_grading_decision"
 PROMOTE_STUDENT_PERMISSION = "gradings.can_promote_student"
@@ -31,6 +36,16 @@ AUDIT_LOG_PERMISSION = "audit.view_auditevent"
 DELETE_ANY_SESSION_PERMISSION = "gradings.delete_any_gradingsession"
 # Managing people: the Administrator group's own grant (accounts.groups).
 USER_ADMINISTRATION_PERMISSION = "accounts.view_user"
+# Checked by rules outside a permission_map (services, serializer flags and
+# exports): named once here, so a typo is one place to look and the
+# permission tests can prove each one exists.
+CHANGE_SESSION_PERMISSION = "gradings.change_gradingsession"
+DELETE_ASSESSMENT_PERMISSION = "gradings.delete_candidateassessment"
+VIEW_PROMOTION_PERMISSION = "gradings.view_promotion"
+VIEW_OUTCOME_PERMISSION = "gradings.view_candidateoutcome"
+DELETE_STUDENT_PERMISSION = "students.delete_student"
+IMPORT_DATA_PERMISSION = "data_imports.add_importbatch"
+RECONCILE_IMPORTED_HISTORY_PERMISSION = "gradings.can_reconcile_imported_history"
 
 # The per-user authority flags, keyed the way /api/auth/me/ and the users
 # API's authority sub-resource spell them. Deliberately in no role group
@@ -46,6 +61,22 @@ AUTHORITY_PERMISSIONS: dict[str, str] = {
 # The authorities' keys, as a choice set the contract can name.
 AUTHORITY_KEYS: tuple[str, ...] = tuple(AUTHORITY_PERMISSIONS)
 
+# "Authorised Master" is these three; the grading audit log is a per-user
+# grant but not Master authority.
+MASTER_AUTHORITY_KEYS: tuple[str, ...] = (
+    "can_make_final_grading_decision",
+    "can_promote_student",
+    "can_override_locked_session",
+)
+
+# Any one of these lets a person read the audit log: the Administrator
+# group's grant, Master authority, or the grantable audit-log permission.
+AUDIT_LOG_GRANTS: tuple[str, ...] = (
+    AUDIT_LOG_PERMISSION,
+    FINAL_GRADING_DECISION_PERMISSION,
+    GRADING_AUDIT_LOG_PERMISSION,
+)
+
 # What each authority is called and does, as every screen words it.
 AUTHORITY_WORDS: dict[str, tuple[str, str]] = {
     "can_make_final_grading_decision": (
@@ -58,7 +89,7 @@ AUTHORITY_WORDS: dict[str, tuple[str, str]] = {
     ),
     "can_override_locked_session": (
         "Override locked sessions",
-        "Allow this user to make authorised corrections after locking.",
+        "Allow this user to withdraw candidates from, or cancel, a locked session.",
     ),
     "can_view_grading_audit_log": (
         "View grading audit log",
@@ -66,6 +97,22 @@ AUTHORITY_WORDS: dict[str, tuple[str, str]] = {
         "(not user management).",
     ),
 }
+
+
+# Which roles each authority may be granted to. Final grading decisions are
+# never an administrator's: "administrators do everything" means running the
+# school, not deciding gradings. The services refuse a grant (and a role
+# change) that breaks this, and the screens grey out what it rules out
+# (served through /api/choices/), so the rule is stated here only.
+AUTHORITY_ROLES: dict[str, frozenset[str]] = {
+    **{key: frozenset(User.Role.values) for key in AUTHORITY_KEYS},
+    "can_make_final_grading_decision": frozenset({User.Role.INSTRUCTOR}),
+}
+
+
+def authority_grantable_to(key: str, role: str) -> bool:
+    """Whether the authority `key` may be held by an account of `role`."""
+    return role in AUTHORITY_ROLES[key]
 
 
 def prime_permission_cache(users: Iterable[User]) -> None:
@@ -102,18 +149,13 @@ def prime_permission_cache(users: Iterable[User]) -> None:
 
 
 def can_view_audit_log(user: User) -> bool:
-    """The Administrator group's grant, Master authority, or the grantable
-    audit-log permission.
+    """Whether the user holds any of `AUDIT_LOG_GRANTS`.
 
     The one statement of this rule: the API (`CanViewAuditLog`) and Django
     admin (`audit.admin.AuditEventAdmin`) both ask it.
     """
     # has_perm refuses a closed account everything, superusers included.
-    return (
-        user.has_perm(AUDIT_LOG_PERMISSION)
-        or user.has_perm(FINAL_GRADING_DECISION_PERMISSION)
-        or user.has_perm(GRADING_AUDIT_LOG_PERMISSION)
-    )
+    return any(user.has_perm(permission) for permission in AUDIT_LOG_GRANTS)
 
 
 def can_see_school_settings(user: User) -> bool:
@@ -131,12 +173,24 @@ def _active_user(request: Request) -> User | None:
     return user
 
 
+# What a refusal says when the missing permission is one of the per-user
+# authorities, so the person is told which authority the action needs.
+AUTHORITY_REFUSALS: dict[str, str] = {
+    FINAL_GRADING_DECISION_PERMISSION: "Final grading decision authority is required.",
+    PROMOTE_STUDENT_PERMISSION: "Student promotion authority is required.",
+    OVERRIDE_LOCKED_SESSION_PERMISSION: (
+        "Locked session override authority is required."
+    ),
+}
+
+
 class HasRequiredPermissions(BasePermission):
     """Require the permissions a view declares for the current action.
 
     Views set `permission_map`, an action name to a tuple of permission
-    strings. An empty tuple means "authenticated is enough". A missing action
-    is denied.
+    strings, every one of which is required - the per-user authorities
+    included, so an action's whole rule is in one place. An empty tuple means
+    "authenticated is enough". A missing action is denied.
     """
 
     message = "You do not have permission to perform this action."
@@ -178,32 +232,12 @@ class HasRequiredPermissions(BasePermission):
         if action not in permission_map:
             return False
 
-        required = permission_map[action]
-        return all(user.has_perm(permission) for permission in required)
-
-
-class CanMakeFinalGradingDecision(BasePermission):
-    message = "Final grading decision authority is required."
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        user = _active_user(request)
-        return user is not None and user.has_perm(FINAL_GRADING_DECISION_PERMISSION)
-
-
-class CanOverrideLockedSession(BasePermission):
-    message = "Locked session override authority is required."
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        user = _active_user(request)
-        return user is not None and user.has_perm(OVERRIDE_LOCKED_SESSION_PERMISSION)
-
-
-class CanPromoteStudent(BasePermission):
-    message = "Student promotion authority is required."
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        user = _active_user(request)
-        return user is not None and user.has_perm(PROMOTE_STUDENT_PERMISSION)
+        for permission in permission_map[action]:
+            if not user.has_perm(permission):
+                # An instance per request, so the message is this refusal's.
+                self.message = AUTHORITY_REFUSALS.get(permission, self.message)
+                return False
+        return True
 
 
 class CanViewAuditLog(BasePermission):

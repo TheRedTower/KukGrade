@@ -247,7 +247,7 @@ export interface paths {
          * @description Administrator-only bulk data import.
          *
          *     No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-         *     `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+         *     `accounts.groups._IMPORT`.
          */
         get: operations["data_imports_batches_list"];
         put?: never;
@@ -255,7 +255,7 @@ export interface paths {
          * @description Administrator-only bulk data import.
          *
          *     No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-         *     `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+         *     `accounts.groups._IMPORT`.
          */
         post: operations["data_imports_batches_create"];
         delete?: never;
@@ -347,7 +347,7 @@ export interface paths {
          * @description Administrator-only bulk data import.
          *
          *     No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-         *     `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+         *     `accounts.groups._IMPORT`.
          */
         get: operations["data_imports_batches_retrieve"];
         put?: never;
@@ -371,7 +371,7 @@ export interface paths {
          * @description Administrator-only bulk data import.
          *
          *     No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-         *     `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+         *     `accounts.groups._IMPORT`.
          */
         post: operations["data_imports_batches_cancel_create"];
         delete?: never;
@@ -1888,10 +1888,9 @@ export interface components {
          *     * `LEGACY_PERSON_SPLIT` - Historical person split
          *     * `LEGACY_PERSON_MERGED` - Historical people merged
          *     * `LEGACY_RECORDS_MOVED` - Historical records moved to another person
-         *     * `AUDIT_REDACTED` - Personal details erased from the audit log
          * @enum {string}
          */
-        ActionEnum: "SESSION_CREATED" | "SESSION_UPDATED" | "SESSION_TRANSITIONED" | "SESSION_DELETED" | "SESSION_ARCHIVED" | "SESSION_RESTORED" | "RECORDS_DOWNLOADED" | "SUMMARY_DOWNLOADED" | "GRADING_SHEETS_PRINTED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "CANDIDATE_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ITEM_RESULT_RECORDED" | "ITEM_COMMENT_ADDED" | "OUTCOME_CREATED" | "OUTCOME_PROPOSED" | "OUTCOME_FINALISED" | "PROMOTION_RECORDED" | "STUDENT_CREATED" | "STUDENT_UPDATED" | "STUDENT_STATUS_CHANGED" | "STUDENT_DELETED" | "USER_CREATED" | "USER_UPDATED" | "USER_AUTHORITY_CHANGED" | "USER_DELETED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_EXPIRED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_PERSON_MERGED" | "LEGACY_RECORDS_MOVED" | "AUDIT_REDACTED";
+        ActionEnum: "SESSION_CREATED" | "SESSION_UPDATED" | "SESSION_TRANSITIONED" | "SESSION_DELETED" | "SESSION_ARCHIVED" | "SESSION_RESTORED" | "RECORDS_DOWNLOADED" | "SUMMARY_DOWNLOADED" | "GRADING_SHEETS_PRINTED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "CANDIDATE_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ITEM_RESULT_RECORDED" | "ITEM_COMMENT_ADDED" | "OUTCOME_CREATED" | "OUTCOME_PROPOSED" | "OUTCOME_FINALISED" | "PROMOTION_RECORDED" | "STUDENT_CREATED" | "STUDENT_UPDATED" | "STUDENT_STATUS_CHANGED" | "STUDENT_DELETED" | "USER_CREATED" | "USER_UPDATED" | "USER_AUTHORITY_CHANGED" | "USER_DELETED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_EXPIRED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_PERSON_MERGED" | "LEGACY_RECORDS_MOVED";
         /** @description One age band, from its code: label, description and programme. */
         AgeBand: {
             readonly code: components["schemas"]["AgeBandEnum"];
@@ -1954,14 +1953,6 @@ export interface components {
             readonly after_lock: boolean;
         };
         /**
-         * @description One of a set of choices, as every list of them is served: the value
-         *     sent back, and its name.
-         */
-        AssessmentStatusChoice: {
-            value: components["schemas"]["CandidateAssessmentStatusEnum"];
-            label: string;
-        };
-        /**
          * @description Shape of one rollup block in `candidate_assessment_summary`.
          *
          *     Declared so the schema tells the truth about what the assessment `summary`
@@ -2004,10 +1995,9 @@ export interface components {
          *     * `ImportBatch` - Import
          *     * `LegacyGradingRecord` - Historical grading record
          *     * `LegacyPerson` - Historical person
-         *     * `AuditLog` - Audit log
          * @enum {string}
          */
-        AuditEntityEnum: "GradingSession" | "GradingCandidate" | "CandidateAssessment" | "CandidateAssessmentItem" | "CandidateOutcome" | "Promotion" | "Student" | "User" | "ImportBatch" | "LegacyGradingRecord" | "LegacyPerson" | "AuditLog";
+        AuditEntityEnum: "GradingSession" | "GradingCandidate" | "CandidateAssessment" | "CandidateAssessmentItem" | "CandidateOutcome" | "Promotion" | "Student" | "User" | "ImportBatch" | "LegacyGradingRecord" | "LegacyPerson";
         AuditEvent: {
             readonly id: number;
             /** Format: date-time */
@@ -2058,6 +2048,8 @@ export interface components {
             value: components["schemas"]["AuthorityEnum"];
             label: string;
             description: string;
+            /** @description The roles whose accounts may hold this authority. */
+            grantable_to: components["schemas"]["RoleEnum"][];
         };
         /**
          * @description * `can_make_final_grading_decision` - can_make_final_grading_decision
@@ -2293,16 +2285,24 @@ export interface components {
          * @enum {string}
          */
         CandidateOutcomeStatusEnum: "PROPOSED" | "FINALISED";
-        CandidatePromotionRequest: {
-            notes?: string;
-        };
         /**
          * @description One of a set of choices, as every list of them is served: the value
          *     sent back, and its name.
          */
-        CandidateStatusChoice: {
-            value: components["schemas"]["GradingCandidateStatusEnum"];
+        CandidateProgressChoice: {
+            value: components["schemas"]["CandidateProgressEnum"];
             label: string;
+        };
+        /**
+         * @description * `NOT_STARTED` - Not started
+         *     * `IN_PROGRESS` - In progress
+         *     * `COMPLETED` - Completed
+         *     * `WITHDRAWN` - Withdrawn
+         * @enum {string}
+         */
+        CandidateProgressEnum: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "WITHDRAWN";
+        CandidatePromotionRequest: {
+            notes?: string;
         };
         /**
          * @description POST /api/auth/change-password/.
@@ -2329,8 +2329,8 @@ export interface components {
         Choices: {
             session_statuses: components["schemas"]["SessionStatusChoice"][];
             student_statuses: components["schemas"]["StudentStatusChoice"][];
-            candidate_statuses: components["schemas"]["CandidateStatusChoice"][];
-            assessment_statuses: components["schemas"]["AssessmentStatusChoice"][];
+            /** @description Where a candidate may stand in their grading, as the candidates list's `progress` filter takes it. */
+            candidate_progress: components["schemas"]["CandidateProgressChoice"][];
             item_results: components["schemas"]["ItemResultChoice"][];
             /** @description Why a candidate may be withdrawn, in the order the controls offer. */
             withdrawal_reasons: components["schemas"]["WithdrawalReasonChoice"][];
@@ -2516,6 +2516,8 @@ export interface components {
             /** @description The promotion recorded for this candidate, when they have one and the viewer may see promotions; otherwise null. */
             readonly promotion: components["schemas"]["Promotion"] | null;
             readonly next_action: components["schemas"]["NextActionEnum"];
+            /** @description Whether the candidate was taken out of the grading. */
+            readonly is_withdrawn: boolean;
             /** @description Whether a final decision can be recorded for this candidate now: their outcome is proposed in a locked session. Whether the viewer may make it is their own authority. */
             readonly can_be_finalised: boolean;
             /** @description Whether the viewer may withdraw this candidate now: the session is locked, the candidate is not withdrawn and has no final decision, and the viewer holds the locked-session override. */
@@ -2572,6 +2574,10 @@ export interface components {
             age_band_display: string;
             session_id: number | null;
             candidate_id: number | null;
+            /** @description For a grading taken as DBN, the share of the syllabus through JKN met, as a whole percentage; null for any other grading. */
+            syllabus_met_percent: number | null;
+            /** @description Whether a grading taken as DBN met less of the syllabus than a first national testing needs. A warning, never a block. */
+            short_of_readiness: boolean;
         };
         GradingSession: {
             readonly id: number;
@@ -3932,6 +3938,8 @@ export interface components {
         RoleChoice: {
             value: components["schemas"]["RoleEnum"];
             label: string;
+            /** @description Whether an account of this role holds a rank, chosen with it. */
+            rank_required: boolean;
         };
         /**
          * @description * `instructor` - Instructor
@@ -4035,23 +4043,31 @@ export interface components {
             readonly extra_information: components["schemas"]["StudentExtraInfo"][];
             first_name: string;
             last_name: string;
+            /** @description Their first and last name. */
+            readonly full_name: string;
             /** Format: date */
             date_of_birth: string;
             current_rank: number;
             readonly current_rank_name: string;
             status?: components["schemas"]["StudentStatusEnum"];
             readonly status_display: string;
+            /** Format: date-time */
+            readonly status_changed_at: string;
             readonly can_be_graded: boolean;
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
-            /** @description Whether the viewer may delete this student now: they may delete students, and no grading the student is in is waiting for its final decision. */
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
+            readonly stripes: number | null;
+            /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
+            readonly stripes_label: string | null;
+            /** @description The share of the syllabus through JKN a DBN met at their latest finalised grading taken as DBN, as a whole percentage. Null when the student is not DBN, has no such grading yet, or the account cannot see grading outcomes. */
+            readonly readiness_percent: number | null;
+            /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
+            readonly short_of_readiness: boolean;
+            /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
             readonly can_be_deleted: boolean;
-            /** @description Why the student cannot be deleted yet, naming the grading that waits for its decision; null when nothing stands in the way. */
-            readonly deletion_blocked_by: string | null;
             readonly age_band_display: string;
-            /** Format: date-time */
-            readonly deleted_at: string | null;
             /** Format: date-time */
             readonly created_at: string;
         };
@@ -4089,6 +4105,8 @@ export interface components {
             readonly wksa_id: string;
             readonly first_name: string;
             readonly last_name: string;
+            /** @description Their first and last name. */
+            readonly full_name: string;
             readonly current_rank: number;
             readonly current_rank_code: string;
             readonly current_rank_name: string;
@@ -4098,6 +4116,14 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
+            readonly stripes: number | null;
+            /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
+            readonly stripes_label: string | null;
+            /** @description The share of the syllabus through JKN a DBN met at their latest finalised grading taken as DBN, as a whole percentage. Null when the student is not DBN, has no such grading yet, or the account cannot see grading outcomes. */
+            readonly readiness_percent: number | null;
+            /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
+            readonly short_of_readiness: boolean;
             /**
              * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
              *
@@ -4409,9 +4435,9 @@ export interface operations {
     audit_events_list: {
         parameters: {
             query?: {
-                action?: "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "AUDIT_REDACTED" | "CANDIDATE_DELETED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "GRADING_SHEETS_PRINTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_EXPIRED" | "ITEM_COMMENT_ADDED" | "ITEM_RESULT_RECORDED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_MERGED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_RECORDS_MOVED" | "OUTCOME_CREATED" | "OUTCOME_FINALISED" | "OUTCOME_PROPOSED" | "PROMOTION_RECORDED" | "RECORDS_DOWNLOADED" | "SESSION_ARCHIVED" | "SESSION_CREATED" | "SESSION_DELETED" | "SESSION_RESTORED" | "SESSION_TRANSITIONED" | "SESSION_UPDATED" | "STUDENT_CREATED" | "STUDENT_DELETED" | "STUDENT_STATUS_CHANGED" | "STUDENT_UPDATED" | "SUMMARY_DOWNLOADED" | "USER_AUTHORITY_CHANGED" | "USER_CREATED" | "USER_DELETED" | "USER_UPDATED";
+                action?: "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "CANDIDATE_DELETED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "GRADING_SHEETS_PRINTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_EXPIRED" | "ITEM_COMMENT_ADDED" | "ITEM_RESULT_RECORDED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_MERGED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_RECORDS_MOVED" | "OUTCOME_CREATED" | "OUTCOME_FINALISED" | "OUTCOME_PROPOSED" | "PROMOTION_RECORDED" | "RECORDS_DOWNLOADED" | "SESSION_ARCHIVED" | "SESSION_CREATED" | "SESSION_DELETED" | "SESSION_RESTORED" | "SESSION_TRANSITIONED" | "SESSION_UPDATED" | "STUDENT_CREATED" | "STUDENT_DELETED" | "STUDENT_STATUS_CHANGED" | "STUDENT_UPDATED" | "SUMMARY_DOWNLOADED" | "USER_AUTHORITY_CHANGED" | "USER_CREATED" | "USER_DELETED" | "USER_UPDATED";
                 entity_id?: string;
-                entity_type?: "AuditLog" | "CandidateAssessment" | "CandidateAssessmentItem" | "CandidateOutcome" | "GradingCandidate" | "GradingSession" | "ImportBatch" | "LegacyGradingRecord" | "LegacyPerson" | "Promotion" | "Student" | "User";
+                entity_type?: "CandidateAssessment" | "CandidateAssessmentItem" | "CandidateOutcome" | "GradingCandidate" | "GradingSession" | "ImportBatch" | "LegacyGradingRecord" | "LegacyPerson" | "Promotion" | "Student" | "User";
                 occurred_from?: string;
                 occurred_to?: string;
                 /** @description A page number within the paginated result set. */
@@ -5348,6 +5374,8 @@ export interface operations {
                 page?: number;
                 /** @description Number of results to return per page. */
                 page_size?: number;
+                /** @description Where the candidate stands: withdrawn, or still being graded with their assessment not started, in progress or completed. */
+                progress?: "COMPLETED" | "IN_PROGRESS" | "NOT_STARTED" | "WITHDRAWN";
                 /** @description A candidate's name, WKSA ID, ranks or status. */
                 search?: string;
                 session?: number;
@@ -6681,7 +6709,7 @@ export interface operations {
                 search?: string;
                 /** @description Only the students one import added. */
                 source_import?: number;
-                /** @description Comma-separated; one of ACTIVE, INACTIVE, LEFT. */
+                /** @description Students who have left are listed only when asked for here, or when listing one import's students. Comma-separated; one of ACTIVE, INACTIVE, LEFT. */
                 status?: string;
             };
             header?: never;

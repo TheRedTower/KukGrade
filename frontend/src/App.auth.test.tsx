@@ -229,7 +229,7 @@ describe("App authentication", () => {
       jsonResponse(429, {
         error: {
           code: "throttled",
-          message: "Request was throttled. Expected available in 42 seconds.",
+          message: "That was asked for too often. Wait a minute and try again.",
         },
       }),
     ]);
@@ -243,7 +243,7 @@ describe("App authentication", () => {
     await user.type(screen.getByLabelText("Password"), "wrong");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByText("Request was throttled. Expected available in 42 seconds.")).toBeVisible();
+    expect(await screen.findByText("That was asked for too often. Wait a minute and try again.")).toBeVisible();
     expect(screen.queryByText("Email or password is incorrect.")).not.toBeInTheDocument();
   });
 
@@ -317,6 +317,7 @@ describe("App authentication", () => {
             wksa_id: "UK-1001",
             first_name: name,
             last_name: "Student",
+            full_name: `${name} Student`,
             current_rank: 1,
             current_rank_code: "W",
             current_rank_name: "White Belt",
@@ -325,6 +326,10 @@ describe("App authentication", () => {
             can_be_graded: true,
             next_rank: null,
             next_rank_name: null,
+            stripes: null,
+            stripes_label: null,
+            readiness_percent: null,
+            short_of_readiness: false,
             age_band: "AGE_18_AND_OVER",
             age_band_display: "18+",
           },

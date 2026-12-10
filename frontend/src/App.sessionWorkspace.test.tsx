@@ -272,6 +272,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
         outcome,
         promotion: null,
         next_action: nextAction,
+        is_withdrawn: candidate.status === "WITHDRAWN",
         can_be_finalised: canBeFinalised,
         can_be_withdrawn_after_lock: canWithdraw,
         // As the server rules them (gradings.services
@@ -293,6 +294,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       wksa_id: "UK-1001",
       first_name: "Alex",
       last_name: "Carter",
+      full_name: "Alex Carter",
       current_rank: 2,
       current_rank_code: "YS",
       current_rank_name: "Yellow stripe",
@@ -301,6 +303,10 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       can_be_graded: true,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
       age_band: "AGE_18_AND_OVER",
       age_band_display: "18+",
       current_grading: null,
@@ -310,6 +316,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       wksa_id: "UK-1002",
       first_name: "Brooke",
       last_name: "Ellis",
+      full_name: "Brooke Ellis",
       current_rank: 5,
       current_rank_code: "B",
       current_rank_name: "Blue",
@@ -318,6 +325,10 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       can_be_graded: true,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
       age_band: "AGE_18_AND_OVER",
       age_band_display: "18+",
       current_grading: null,
@@ -327,6 +338,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       wksa_id: "UK-1003",
       first_name: "Casey",
       last_name: "Nguyen",
+      full_name: "Casey Nguyen",
       current_rank: 6,
       current_rank_code: "RS",
       current_rank_name: "Red stripe",
@@ -335,6 +347,10 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       can_be_graded: true,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
       age_band: "AGE_18_AND_OVER",
       age_band_display: "18+",
       current_grading: null,
@@ -771,7 +787,9 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
     await user.type(screen.getByTestId("gsd-candidate-search"), "alex");
     expect(await screen.findByText("Searching…")).toBeVisible();
     expect(screen.queryByText("Brooke Ellis")).not.toBeInTheDocument();
-    expect(answer).toBeDefined();
+    // The note shows as soon as the search is under way, which can be a tick
+    // before the request itself is sent.
+    await waitFor(() => expect(answer).toBeDefined());
 
     // And when it fails: the failure, with a way to try again.
     failing = true;
@@ -816,6 +834,47 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
 
     expect(await screen.findByText("Searching…")).toBeVisible();
     expect(screen.queryByText("Alex Carter")).not.toBeInTheDocument();
+  });
+
+  it("filters by where candidates stand by asking the server", async () => {
+    const standard = setupStandardMock();
+    const asked: string[] = [];
+    const searched: string[] = [];
+    stubFetch(
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const params = new URL(String(url), "http://localhost").searchParams;
+        const progress = params.get("progress");
+        if (String(url).includes("/api/gradings/candidates/") && progress) {
+          asked.push(progress);
+          searched.push(params.get("search") ?? "");
+          const roster = (await (await standard(url, init)).json()) as {
+            results: { id: number; student_display_name: string }[];
+          };
+          const standing = roster.results.filter((row) => row.student_display_name.includes("Brooke"));
+          return jsonResponse(200, { count: standing.length, next: null, previous: null, results: standing });
+        }
+        return standard(url, init);
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Autumn Grading" });
+
+    await user.selectOptions(screen.getByTestId("gsd-status-filter"), "WITHDRAWN");
+
+    await waitFor(() => expect(asked.at(-1)).toBe("WITHDRAWN"));
+    await waitFor(() => expect(screen.queryByText("Alex Carter")).not.toBeInTheDocument());
+    const table = await screen.findByTestId("gsd-candidates-table");
+    expect(within(table).getByText("Brooke Ellis")).toBeVisible();
+
+    // The words go in the same question, and any status asks nothing more.
+    await user.type(screen.getByTestId("gsd-candidate-search"), "ellis");
+    await waitFor(() => expect(searched.at(-1)).toBe("ellis"));
+    await user.selectOptions(screen.getByTestId("gsd-status-filter"), "ALL");
+    await user.clear(screen.getByTestId("gsd-candidate-search"));
+    const whole = await screen.findByTestId("gsd-candidates-table");
+    await waitFor(() => expect(within(whole).getByText("Alex Carter")).toBeVisible());
+    expect(asked).toEqual(["WITHDRAWN", "WITHDRAWN"]);
   });
 
   it("shows the whole roster again when the search is cleared", async () => {

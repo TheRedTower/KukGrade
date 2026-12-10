@@ -27,12 +27,13 @@ from audit.recording import record, student_label
 from gradings.legacy_people import assign_people, refresh_people
 from gradings.locking import lock_student
 from gradings.models import (
+    VOID_REASON_MESSAGE,
     LegacyGradingRecord,
     LegacyPerson,
     LegacyPersonState,
     LegacyRankField,
 )
-from students.models import STUDENT_DELETED_MESSAGE
+from students.models import STUDENT_LEFT_MESSAGE, Student
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     from accounts.models import User
     from data_imports.models import ImportBatch
     from ranks.models import Rank
-    from students.models import Student
 
 
 VOIDED_MESSAGE = (
@@ -170,10 +170,10 @@ def _link(
         # Already linked there: nothing changes, so nothing is recorded.
         return locked
     _refuse_if_decided(locked)
-    if student.deleted_at is not None:
-        # A deleted student keeps the records already theirs, but their
-        # record is closed: nothing new is linked to it.
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
+    if student.status == Student.Status.LEFT:
+        # Their records keep them, but their record is closed: nothing new is
+        # linked to it until they are reinstated.
+        raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     if locked.student_id is not None and not replace:
         raise ValidationError({"student": [LINKED_ELSEWHERE_MESSAGE]})
     previous_student_id = locked.student_id
@@ -288,9 +288,7 @@ def resolve_legacy_rank(
 def _void_reason(reason: str) -> str:
     cleaned = (reason or "").strip()
     if not cleaned:
-        raise ValidationError(
-            {"void_reason": ["A reason is required to void a record."]}
-        )
+        raise ValidationError({"void_reason": [VOID_REASON_MESSAGE]})
     return cleaned
 
 
@@ -312,11 +310,10 @@ def _void(
     record(
         AuditAction.LEGACY_GRADING_VOIDED,
         locked,
-        f"Historical grading record voided{how}: {reason}",
+        f"Historical grading record voided{how}.",
         actor=actor,
         metadata={
             "legacy_record_id": locked.pk,
-            "reason": reason,
             "batch_id": locked.source_batch_id,
             **({"whole_import": True} if whole_import else {}),
         },

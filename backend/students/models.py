@@ -11,7 +11,13 @@ from ranks.models import Rank
 from students import wksa_ids
 from syllabus.age import resolve_age_band
 
-STUDENT_DELETED_MESSAGE = "This student has been deleted."
+STUDENT_LEFT_MESSAGE = (
+    "This student has left, so their record is closed. Reinstate them on their "
+    "page first."
+)
+
+# How long a student stays Inactive before they become Left (owner, 2026-12-09).
+YEARS_INACTIVE_BEFORE_LEFT = 5
 
 
 class StudentStatus(models.TextChoices):
@@ -19,8 +25,9 @@ class StudentStatus(models.TextChoices):
     # Missing a grading never sets this: only a person does, deliberately.
     ACTIVE = "ACTIVE", "Active"
     INACTIVE = "INACTIVE", "Inactive"
-    # Gone. Blocks registration as a grading candidate, and is reversible
-    # if they come back. Grading history is retained either way.
+    # Gone: set only after YEARS_INACTIVE_BEFORE_LEFT years Inactive, never by
+    # hand. Everything is kept, so they are reinstated in one step (owner,
+    # 2026-12-09).
     LEFT = "LEFT", "Left"
 
 
@@ -34,7 +41,9 @@ STUDENT_STATUS_MEANINGS: dict[str, str] = {
         "the student can still be registered, and all history is kept."
     ),
     StudentStatus.LEFT: (
-        "Has left. Cannot be registered for gradings; all history is kept."
+        f"Inactive for {YEARS_INACTIVE_BEFORE_LEFT} years. Cannot be registered "
+        "for gradings; all details and history are kept, so they can be "
+        "reinstated if they come back."
     ),
 }
 
@@ -71,10 +80,8 @@ class Student(models.Model):
     # can show just its students; blank for one added by hand. By number for
     # the reason StudentExtraInfo.source_import is.
     source_import = models.PositiveIntegerField(null=True, blank=True)
-    # Set when the student is deleted after their history began
-    # (students.services.delete_student): gone from the lists and closed to
-    # changes, kept so their past gradings still show who it was.
-    deleted_at = models.DateTimeField(null=True, blank=True)
+    # When the status last changed: the clock for becoming Left.
+    status_changed_at = models.DateTimeField(default=timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -136,6 +143,11 @@ class Student(models.Model):
             and form is not wksa_ids.BLACK_BELT_ID
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
+        if self.status == Student.Status.LEFT and self._state.adding:
+            errors["status"] = [
+                "A student becomes Left only after "
+                f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
+            ]
         if not self.first_name:
             errors["first_name"] = ["First name is required."]
         if not self.last_name:
@@ -160,7 +172,7 @@ class Student(models.Model):
     @property
     def can_be_graded(self) -> bool:
         """Whether this student may be registered as a grading candidate."""
-        return self.status != Student.Status.LEFT and self.deleted_at is None
+        return self.status != Student.Status.LEFT
 
     @property
     def age_band(self) -> str:

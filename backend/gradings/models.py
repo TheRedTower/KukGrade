@@ -2,15 +2,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
+import pgtrigger
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 
-from kukgrade.kept import KeptModel, KeptQuerySet
+from kukgrade.kept import (
+    NO_DELETE,
+    NO_INSERT,
+    NO_UPDATE,
+    KeptModel,
+    KeptQuerySet,
+    kept_triggers,
+)
 from kukgrade.modelchecks import changed_since_saved, clean_without_database_checks
+from ranks.models import Rank
 from syllabus.age import resolve_age_band
 from syllabus.models import (
     AgeBand,
@@ -21,6 +31,135 @@ from syllabus.models import (
 
 if TYPE_CHECKING:
     from accounts.models import User
+
+
+class _KeptOnceDecided(pgtrigger.Trigger):
+    """Refuse, in the database, changing, removing or adding to what a final
+    decision rests on once it is recorded: the registration, its assessment,
+    every mark and its log. The services stop it first (`marks_open`, the
+    roster's rules); this is the same line for `psql`, raw SQL or a later
+    migration.
+
+    A trigger's WHEN cannot hold a query, so the function asks. `to_candidate`
+    is the path of foreign keys from the row to its candidate (none for the
+    candidate itself). On a change, `always` names columns never changed at
+    all, and `links` references to live records (the syllabus a copy came
+    from), which may only be cleared, as the database does when that record
+    goes.
+    """
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        operation: pgtrigger.Operation,
+        to_candidate: tuple[str, ...],
+        always: tuple[str, ...] = (),
+        links: tuple[str, ...] = (),
+    ) -> None:
+        self.to_candidate = to_candidate
+        self.always = always
+        self.links = links
+        super().__init__(
+            name=name,
+            when=pgtrigger.Before,
+            operation=operation,
+            # Saving with nothing changed (only updated_at) is no change.
+            condition=(
+                pgtrigger.AnyChange(exclude=["updated_at"])
+                if operation == pgtrigger.Update
+                else None
+            ),
+        )
+
+    def get_func(self, model: models.Model) -> str:
+        row = "NEW" if self.operation == pgtrigger.Insert else "OLD"
+        meta = model._meta
+        candidate = f'{row}."{meta.pk.column}"'
+        for step, name in enumerate(self.to_candidate):
+            field = meta.get_field(name)
+            column = getattr(field, "column", name)
+            candidate = (
+                f'{row}."{column}"'
+                if step == 0
+                else f'(SELECT "{column}" FROM "{meta.db_table}" '
+                f'WHERE "{meta.pk.column}" = {candidate})'
+            )
+            meta = field.related_model._meta  # type: ignore[union-attr]
+        outcome = apps.get_model("gradings", "CandidateOutcome")._meta
+        refused = (
+            f'EXISTS (SELECT 1 FROM "{outcome.db_table}" '
+            f'WHERE "candidate_id" = {candidate} '
+            f"AND \"status\" = '{CandidateOutcomeStatus.FINALISED}')"
+        )
+        if self.operation == pgtrigger.Update:
+            refused = self._refused_change(model, decided=refused)
+        kept = "OLD" if self.operation == pgtrigger.Delete else "NEW"
+        return (
+            f"IF {refused} THEN RAISE EXCEPTION 'kukgrade: % rows are kept as the "
+            f"grading recorded them', TG_TABLE_NAME; END IF; RETURN {kept};"
+        )
+
+    def _refused_change(self, model: models.Model, *, decided: str) -> str:
+        def column(name: str) -> str:
+            return str(getattr(model._meta.get_field(name), "column", name))
+
+        def changed(columns: list[str]) -> str:
+            old = ", ".join(f'OLD."{c}"' for c in columns)
+            new = ", ".join(f'NEW."{c}"' for c in columns)
+            return f"(ROW({old}) IS DISTINCT FROM ROW({new}))"
+
+        links = [column(name) for name in self.links]
+        rest = [
+            field.column
+            for field in model._meta.concrete_fields
+            if field.column not in {"updated_at", *links}
+        ]
+        parts = [changed([column(name) for name in self.always])] if self.always else []
+        parts += [
+            f'(NEW."{c}" IS NOT NULL AND NEW."{c}" IS DISTINCT FROM OLD."{c}")'
+            for c in links
+        ]
+        parts.append(f"({changed(rest)} AND {decided})")
+        return " OR ".join(parts)
+
+
+def kept_once_decided(
+    *,
+    to_candidate: tuple[str, ...],
+    always: tuple[str, ...] = (),
+    links: tuple[str, ...] = (),
+    added_to: bool = False,
+) -> list[pgtrigger.Trigger]:
+    """A decided candidate's rows, refused a change or a delete; `added_to`
+    also refuses a new row under them (a mark, a comment, a mark change).
+    The kept names, so `kukgrade.kept.bypassing` passes them as the rest."""
+    triggers: list[pgtrigger.Trigger] = [
+        _KeptOnceDecided(
+            name=NO_UPDATE,
+            operation=pgtrigger.Update,
+            to_candidate=to_candidate,
+            always=always,
+            links=links,
+        ),
+        _KeptOnceDecided(
+            name=NO_DELETE,
+            operation=pgtrigger.Delete,
+            to_candidate=to_candidate,
+        ),
+    ]
+    if added_to:
+        triggers.append(no_additions_once_decided(to_candidate=to_candidate))
+    return triggers
+
+
+def no_additions_once_decided(*, to_candidate: tuple[str, ...]) -> pgtrigger.Trigger:
+    """Refuse a new row under a decided candidate."""
+    return _KeptOnceDecided(
+        name=NO_INSERT,
+        operation=pgtrigger.Insert,
+        to_candidate=to_candidate,
+    )
 
 
 class GradingSessionQuerySet(models.QuerySet["GradingSession"]):
@@ -53,7 +192,7 @@ ROSTER_OPEN = models.Q(status__in=ROSTER_OPEN_STATUSES)
 class GradingSession(models.Model):
     if TYPE_CHECKING:
         created_by_id: int
-        candidates: models.Manager[GradingCandidate]
+        candidates: GradingCandidateManager
 
     Status = GradingSessionStatus
 
@@ -186,13 +325,50 @@ class GradingSession(models.Model):
         return self.status in {self.Status.LOCKED, self.Status.COMPLETED}
 
 
+class GradingCandidateStatus(models.TextChoices):
+    REGISTERED = "REGISTERED", "Registered"
+    WITHDRAWN = "WITHDRAWN", "Withdrawn"
+    COMPLETED = "COMPLETED", "Completed"
+
+
+# A candidate taken out of the grading: the one statement of it, for a query
+# (`GradingCandidateQuerySet.withdrawn`, `not_withdrawn`) and for a row
+# (`GradingCandidate.is_withdrawn`).
+CANDIDATE_WITHDRAWN = Q(status=GradingCandidateStatus.WITHDRAWN)
+
+
 class GradingCandidateQuerySet(models.QuerySet["GradingCandidate"]):
+    def withdrawn(self) -> GradingCandidateQuerySet:
+        return self.filter(CANDIDATE_WITHDRAWN)
+
+    def not_withdrawn(self) -> GradingCandidateQuerySet:
+        return self.exclude(CANDIDATE_WITHDRAWN)
+
+    def at_progress(self, progress: str) -> GradingCandidateQuerySet:
+        """The candidates where `progress` says (`CandidateProgress`): those
+        withdrawn, or those still being graded whose assessment stands there,
+        a candidate with no assessment yet counting as not started."""
+        if progress == CandidateProgress.WITHDRAWN:
+            return self.withdrawn()
+        graded = self.not_withdrawn()
+        if progress == CandidateProgress.NOT_STARTED:
+            return graded.filter(
+                Q(assessment__isnull=True)
+                | Q(assessment__status=CandidateAssessmentStatus.NOT_STARTED)
+            )
+        return graded.filter(assessment__status=progress)
+
     def delete(self) -> tuple[int, dict[str, int]]:
         from gradings.services import validate_candidate_can_be_deleted
 
         for candidate in self:
             validate_candidate_can_be_deleted(candidate)
         return super().delete()
+
+
+# The manager carries the queryset's own methods, on GradingCandidate.objects
+# and on a session's `candidates` alike.
+GradingCandidateManager = models.Manager.from_queryset(GradingCandidateQuerySet)
 
 
 def candidate_order(path: str = "") -> list[str]:
@@ -220,12 +396,22 @@ CANDIDATE_STUDENT_FIXED_MESSAGE = (
     "register the right student instead."
 )
 OTHER_WITHDRAWAL_NOTE_MESSAGE = "Say what the other reason is."
-
-
-class GradingCandidateStatus(models.TextChoices):
-    REGISTERED = "REGISTERED", "Registered"
-    WITHDRAWN = "WITHDRAWN", "Withdrawn"
-    COMPLETED = "COMPLETED", "Completed"
+# Said by both a model's clean() and the service that checks the same rule
+# first, so the two refusals cannot drift apart.
+PROPOSED_OUTCOME_MESSAGE = "Proposed outcome is required."
+PROPOSAL_ATTRIBUTION_MESSAGE = "Proposal attribution is required."
+CONDITIONS_REQUIRED_MESSAGE = (
+    "Conditional requirements are required for conditional outcomes."
+)
+CONDITIONS_BLANK_MESSAGE = (
+    "Conditional requirements must be blank for pass or fail outcomes."
+)
+PROMOTION_SAME_RANK_MESSAGE = "Promotion target rank must differ from source rank."
+STRIPE_NOT_PROMOTED_MESSAGE = (
+    "A pass at DBN is a stripe, not a promotion. Promotion to JKN follows the "
+    "national testing."
+)
+VOID_REASON_MESSAGE = "A reason is required to void a record."
 
 
 class WithdrawalReason(models.TextChoices):
@@ -288,7 +474,7 @@ class GradingCandidate(models.Model):
     # (attendance) as well as after it (withdraw_locked_candidate).
     withdrawal_reason = models.CharField(
         max_length=32,
-        choices=WithdrawalReason.choices,
+        choices=WithdrawalReason,
         blank=True,
     )
     withdrawal_note = models.TextField(blank=True)
@@ -303,10 +489,11 @@ class GradingCandidate(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    objects = GradingCandidateQuerySet.as_manager()
+    objects = GradingCandidateManager()
 
     class Meta:
         ordering = candidate_order()
+        triggers = kept_once_decided(to_candidate=())
         indexes = [
             models.Index(
                 fields=["session", "status"],
@@ -353,12 +540,9 @@ class GradingCandidate(models.Model):
                         withdrawn_by__isnull=True,
                         withdrawn_at__isnull=True,
                     )
-                    & ~Q(status=GradingCandidateStatus.WITHDRAWN)
-                    | Q(
-                        status=GradingCandidateStatus.WITHDRAWN,
-                        withdrawn_by__isnull=False,
-                        withdrawn_at__isnull=False,
-                    )
+                    & ~CANDIDATE_WITHDRAWN
+                    | CANDIDATE_WITHDRAWN
+                    & Q(withdrawn_by__isnull=False, withdrawn_at__isnull=False)
                     & ~Q(withdrawal_reason="")
                 ),
                 name="grading_candidate_withdrawal_attribution_valid",
@@ -408,11 +592,43 @@ class GradingCandidate(models.Model):
             if previous_student is not None and previous_student != self.student_id:
                 raise ValidationError({"student": [CANDIDATE_STUDENT_FIXED_MESSAGE]})
 
+    @property
+    def is_withdrawn(self) -> bool:
+        return self.status == GradingCandidateStatus.WITHDRAWN
+
+    @property
+    def is_stripe_grading(self) -> bool:
+        """Taken as DBN: a Pass is a stripe, never a promotion
+        (work/specs/black-belt-testing.md)."""
+        return self.from_rank.category == Rank.Category.BLACK_BELT_CANDIDATE
+
 
 class CandidateAssessmentStatus(models.TextChoices):
     NOT_STARTED = "NOT_STARTED", "Not started"
     IN_PROGRESS = "IN_PROGRESS", "In progress"
     COMPLETED = "COMPLETED", "Completed"
+
+
+class CandidateProgress(models.TextChoices):
+    """Where a candidate stands in their grading, as the session screen's
+    filter names it: their assessment's status, unless they were withdrawn."""
+
+    NOT_STARTED = (
+        CandidateAssessmentStatus.NOT_STARTED.value,
+        (CandidateAssessmentStatus.NOT_STARTED.label),
+    )
+    IN_PROGRESS = (
+        CandidateAssessmentStatus.IN_PROGRESS.value,
+        (CandidateAssessmentStatus.IN_PROGRESS.label),
+    )
+    COMPLETED = (
+        CandidateAssessmentStatus.COMPLETED.value,
+        (CandidateAssessmentStatus.COMPLETED.label),
+    )
+    WITHDRAWN = (
+        GradingCandidateStatus.WITHDRAWN.value,
+        (GradingCandidateStatus.WITHDRAWN.label),
+    )
 
 
 class CandidateAssessment(models.Model):
@@ -450,6 +666,7 @@ class CandidateAssessment(models.Model):
 
     class Meta:
         ordering = candidate_order("candidate__")
+        triggers = kept_once_decided(to_candidate=("candidate",))
         indexes = [
             models.Index(fields=["status"], name="cand_assess_status_idx"),
             models.Index(
@@ -527,6 +744,26 @@ class GradingOutcome(models.TextChoices):
     FAIL = "FAIL", "Fail"
 
 
+# What a final decision is: never changed once it is recorded (CandidateOutcome
+# and its database trigger both read this).
+OUTCOME_DECISION_FIELDS: tuple[str, ...] = (
+    "candidate_id",
+    "assessment_id",
+    "status",
+    "proposed_outcome",
+    "proposed_by_id",
+    "proposed_by_title",
+    "proposed_at",
+    "proposal_notes",
+    "final_outcome",
+    "decided_by_id",
+    "decided_by_title",
+    "decided_at",
+    "decision_notes",
+    "conditional_requirements",
+)
+
+
 class CandidateOutcome(KeptModel):
     if TYPE_CHECKING:
         candidate_id: int
@@ -593,23 +830,15 @@ class CandidateOutcome(KeptModel):
     refusal_field = "status"
     change_refused = "A final decision cannot be changed."
     delete_refused = "Finalised candidate outcomes cannot be deleted."
-    _DECISION_FIELDS: ClassVar[tuple[str, ...]] = (
-        "candidate_id",
-        "assessment_id",
-        "status",
-        "proposed_outcome",
-        "proposed_by_id",
-        "proposed_at",
-        "proposal_notes",
-        "final_outcome",
-        "decided_by_id",
-        "decided_at",
-        "decision_notes",
-        "conditional_requirements",
-    )
 
     class Meta:
         ordering = candidate_order("candidate__")
+        # A final decision never changes or goes, in the database too; a
+        # proposal is free to.
+        triggers = kept_triggers(
+            kept_rows=pgtrigger.Q(old__status=CandidateOutcomeStatus.FINALISED),
+            fields=OUTCOME_DECISION_FIELDS,
+        )
         indexes = [
             models.Index(fields=["status"], name="cand_outcome_status_idx"),
             models.Index(
@@ -719,27 +948,25 @@ class CandidateOutcome(KeptModel):
         # stays here is what a final decision is: it never changes.
         if changed_since_saved(
             self,
-            self._DECISION_FIELDS,
+            OUTCOME_DECISION_FIELDS,
             saved_where=self.kept_rows(),
         ):
             errors["status"] = [self.change_refused]
 
         if self.status == self.Status.PROPOSED:
             if self.proposed_outcome is None:
-                errors["proposed_outcome"] = ["Proposed outcome is required."]
+                errors["proposed_outcome"] = [PROPOSED_OUTCOME_MESSAGE]
             if self.proposed_by_id is None or self.proposed_at is None:
-                errors["proposed_by"] = [
-                    "Proposal attribution is required.",
-                ]
+                errors["proposed_by"] = [PROPOSAL_ATTRIBUTION_MESSAGE]
             if self.final_outcome is not None:
                 errors["final_outcome"] = [
                     "Proposed outcomes cannot have final decision fields.",
                 ]
         if self.status == self.Status.FINALISED:
             if self.proposed_outcome is None:
-                errors["proposed_outcome"] = ["Proposed outcome is required."]
+                errors["proposed_outcome"] = [PROPOSED_OUTCOME_MESSAGE]
             if self.proposed_by_id is None or self.proposed_at is None:
-                errors["proposed_by"] = ["Proposal attribution is required."]
+                errors["proposed_by"] = [PROPOSAL_ATTRIBUTION_MESSAGE]
             if self.final_outcome is None:
                 errors["final_outcome"] = ["Final outcome is required."]
             if self.decided_by_id is None or self.decided_at is None:
@@ -757,13 +984,9 @@ class CandidateOutcome(KeptModel):
 
         if self.final_outcome == self.Outcome.CONDITIONAL:
             if not self.conditional_requirements:
-                errors["conditional_requirements"] = [
-                    "Conditional requirements are required for conditional outcomes.",
-                ]
+                errors["conditional_requirements"] = [CONDITIONS_REQUIRED_MESSAGE]
         elif self.conditional_requirements:
-            errors["conditional_requirements"] = [
-                "Conditional requirements must be blank for pass or fail outcomes.",
-            ]
+            errors["conditional_requirements"] = [CONDITIONS_BLANK_MESSAGE]
 
         if errors:
             raise ValidationError(errors)
@@ -825,6 +1048,24 @@ class ItemResult(models.TextChoices):
     NOT_ASSESSED = "NOT_ASSESSED", "Not assessed"
     MET = "MET", "Met"
     NOT_MET = "NOT_MET", "Not met"
+
+
+# What an item copied from the syllabus when the assessment was prepared.
+ASSESSMENT_ITEM_SNAPSHOT_FIELDS: tuple[str, ...] = (
+    "assessment",
+    "source_age_band",
+    "item_code",
+    "item_name",
+    "korean_name",
+    "category",
+    "requirement_sequence",
+    "position",
+    "required",
+    "start_number",
+    "end_number",
+    "requirement_notes",
+    "notation",
+)
 
 
 class CandidateAssessmentItem(models.Model):
@@ -910,6 +1151,13 @@ class CandidateAssessmentItem(models.Model):
 
     class Meta:
         ordering = ["position", "pk"]
+        # The copy of the syllabus never changes; the marks, once decided.
+        triggers = kept_once_decided(
+            to_candidate=("assessment", "candidate"),
+            always=ASSESSMENT_ITEM_SNAPSHOT_FIELDS,
+            links=("source_requirement", "source_item", "source_rank"),
+            added_to=True,
+        )
         indexes = [
             models.Index(
                 fields=["assessment", "result"],
@@ -1009,11 +1257,13 @@ class CandidateAssessmentItem(models.Model):
 
     def clean(self) -> None:
         super().clean()
-        self.item_code = (self.item_code or "").strip()
-        self.item_name = (self.item_name or "").strip()
-        self.korean_name = (self.korean_name or "").strip()
-        self.requirement_notes = (self.requirement_notes or "").strip()
-        self.notation = (self.notation or "").strip()
+        if self._state.adding:
+            # Tidied as it is copied; after that the copy is kept as it is.
+            self.item_code = (self.item_code or "").strip()
+            self.item_name = (self.item_name or "").strip()
+            self.korean_name = (self.korean_name or "").strip()
+            self.requirement_notes = (self.requirement_notes or "").strip()
+            self.notation = (self.notation or "").strip()
 
         errors = numbered_range_errors(self.start_number, self.end_number)
         if not self.item_code:
@@ -1076,6 +1326,11 @@ class AssessmentItemComment(KeptModel):
 
     class Meta:
         ordering = ["created_at", "pk"]
+        # Never edited; deleted only with the item it is on.
+        triggers = [
+            *kept_triggers(deleted_with="item"),
+            no_additions_once_decided(to_candidate=("item", "assessment", "candidate")),
+        ]
         indexes = [
             models.Index(fields=["item", "created_at"], name="item_comment_item_idx"),
         ]
@@ -1156,6 +1411,11 @@ class AssessmentItemResultChange(KeptModel):
 
     class Meta:
         ordering = ["item_id", "sequence"]
+        # Never edited; deleted only with the item it is on.
+        triggers = [
+            *kept_triggers(deleted_with="item"),
+            no_additions_once_decided(to_candidate=("item", "assessment", "candidate")),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["item", "sequence"],
@@ -1190,6 +1450,20 @@ class AssessmentItemResultChange(KeptModel):
             raise ValidationError(
                 {"reason": ["Say why the mark is changing."]},
             )
+
+
+# A promotion as recorded: never changed (Promotion and its database trigger).
+PROMOTION_RECORDED_FIELDS: tuple[str, ...] = (
+    "student_id",
+    "outcome_id",
+    "grading_candidate_id",
+    "from_rank_id",
+    "to_rank_id",
+    "promoted_by_id",
+    "promoted_at",
+    "effective_date",
+    "notes",
+)
 
 
 class Promotion(KeptModel):
@@ -1242,20 +1516,13 @@ class Promotion(KeptModel):
     refusal_field = "promotion"
     change_refused = "A promotion cannot be changed."
     delete_refused = "A promotion cannot be deleted."
-    _RECORDED_FIELDS: ClassVar[tuple[str, ...]] = (
-        "student_id",
-        "outcome_id",
-        "grading_candidate_id",
-        "from_rank_id",
-        "to_rank_id",
-        "promoted_by_id",
-        "promoted_at",
-        "effective_date",
-        "notes",
-    )
 
     class Meta:
         ordering = ["-effective_date", "-promoted_at", "-pk"]
+        # Never changed or removed, in the database too.
+        triggers = kept_triggers(
+            fields=PROMOTION_RECORDED_FIELDS,
+        )
         indexes = [
             models.Index(
                 fields=["student", "-effective_date", "-promoted_at"],
@@ -1319,9 +1586,9 @@ class Promotion(KeptModel):
             and self.to_rank_id
             and self.from_rank_id == self.to_rank_id
         ):
-            errors["to_rank"] = ["Promotion target rank must differ from source rank."]
+            errors["to_rank"] = [PROMOTION_SAME_RANK_MESSAGE]
 
-        if changed_since_saved(self, self._RECORDED_FIELDS):
+        if changed_since_saved(self, PROMOTION_RECORDED_FIELDS):
             errors["promotion"] = ["A promotion cannot be changed once recorded."]
 
         if errors:
@@ -1503,7 +1770,7 @@ class LegacyPerson(models.Model):
 
     state = models.CharField(
         max_length=16,
-        choices=LegacyPersonState.choices,
+        choices=LegacyPersonState,
         default=LegacyPersonState.PROPOSED,
     )
     student = models.ForeignKey(
@@ -1515,7 +1782,7 @@ class LegacyPerson(models.Model):
     )
     confidence = models.CharField(
         max_length=8,
-        choices=LegacyPersonConfidence.choices,
+        choices=LegacyPersonConfidence,
     )
     # Why the records are grouped, in plain words (gradings.legacy_people).
     reasons = models.JSONField(default=list, blank=True)
@@ -1524,7 +1791,7 @@ class LegacyPerson(models.Model):
     version = models.PositiveIntegerField(default=1)
     not_a_student_reason = models.CharField(
         max_length=16,
-        choices=LegacyNotAStudentReason.choices,
+        choices=LegacyNotAStudentReason,
         blank=True,
     )
     note = models.CharField(max_length=500, blank=True)
@@ -1589,6 +1856,28 @@ class LegacyPerson(models.Model):
         return f"Person {self.pk} ({self.get_state_display()})"
 
 
+# What may change on an imported record after import: the decisions about who
+# it is and whether it is void. Everything else is what the workbook said
+# (LegacyGradingRecord and its database trigger both read this).
+LEGACY_RECORD_MUTABLE_FIELDS: frozenset[str] = frozenset(
+    {
+        "id",
+        "person_id",
+        "person_confirmed",
+        "student_id",
+        "current_rank_id",
+        "testing_for_rank_id",
+        "is_void",
+        "void_reason",
+        "voided_by_id",
+        "voided_by_title",
+        "voided_at",
+        "created_at",
+        "updated_at",
+    },
+)
+
+
 class LegacyGradingRecord(KeptModel):
     """One row of imported historical grading evidence - never native.
 
@@ -1615,27 +1904,9 @@ class LegacyGradingRecord(KeptModel):
         testing_for_rank_id: int | None
         voided_by_id: int | None
 
-    # Every field that is NOT here is a source fact and is immutable after
-    # creation - see clean() below, which derives the immutable set as
-    # "every model field except these" rather than hand-listing the source
-    # fields a second time.
-    _MUTABLE_FIELD_NAMES: frozenset[str] = frozenset(
-        {
-            "id",
-            "person_id",
-            "person_confirmed",
-            "student_id",
-            "current_rank_id",
-            "testing_for_rank_id",
-            "is_void",
-            "void_reason",
-            "voided_by_id",
-            "voided_by_title",
-            "voided_at",
-            "created_at",
-            "updated_at",
-        },
-    )
+    # Every field that is NOT in LEGACY_RECORD_MUTABLE_FIELDS is a source fact
+    # and is immutable after creation - see clean() below, which derives the
+    # immutable set as "every model field except these".
 
     # The person the record is about (LegacyPerson), set when it is saved
     # (gradings.legacy_people) - every record but a sheet note, which is
@@ -1665,7 +1936,7 @@ class LegacyGradingRecord(KeptModel):
         on_delete=models.PROTECT,
         related_name="legacy_records",
     )
-    record_kind = models.CharField(max_length=32, choices=LegacyRecordKind.choices)
+    record_kind = models.CharField(max_length=32, choices=LegacyRecordKind)
 
     source_sheet = models.CharField(max_length=100)
     source_section = models.CharField(max_length=100, blank=True)
@@ -1678,7 +1949,7 @@ class LegacyGradingRecord(KeptModel):
     grading_date = models.DateField(null=True, blank=True)
     date_precision = models.CharField(
         max_length=8,
-        choices=LegacyDatePrecision.choices,
+        choices=LegacyDatePrecision,
         default=LegacyDatePrecision.MONTH,
     )
 
@@ -1709,13 +1980,13 @@ class LegacyGradingRecord(KeptModel):
     # service and is immutable alongside the other source-derived fields.
     outcome = models.CharField(  # noqa: DJ001
         max_length=16,
-        choices=LegacyOutcome.choices,
+        choices=LegacyOutcome,
         null=True,
         blank=True,
     )
     attendance_status = models.CharField(
         max_length=16,
-        choices=LegacyAttendance.choices,
+        choices=LegacyAttendance,
         default=LegacyAttendance.UNKNOWN,
     )
 
@@ -1754,6 +2025,9 @@ class LegacyGradingRecord(KeptModel):
 
     class Meta:
         ordering = ["-cycle_year", "-cycle_month", "source_sheet", "source_locator"]
+        # What the workbook said never changes or goes, in the database too;
+        # the fields a decision or a void sets are free to.
+        triggers = kept_triggers(exclude=sorted(LEGACY_RECORD_MUTABLE_FIELDS))
         permissions = [
             (
                 "can_reconcile_imported_history",
@@ -1829,14 +2103,14 @@ class LegacyGradingRecord(KeptModel):
         if not self.source_name:
             errors["source_name"] = ["Source name is required."]
         if self.is_void and not self.void_reason.strip():
-            errors["void_reason"] = ["A reason is required to void a record."]
+            errors["void_reason"] = [VOID_REASON_MESSAGE]
 
         changed = changed_since_saved(
             self,
             (
                 field.attname
                 for field in self._meta.fields
-                if field.attname not in self._MUTABLE_FIELD_NAMES
+                if field.attname not in LEGACY_RECORD_MUTABLE_FIELDS
             ),
         )
         if changed:

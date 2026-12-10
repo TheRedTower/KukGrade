@@ -1,6 +1,6 @@
-"""Administrator-only delete of a student: never before a final decision;
-afterwards the record is kept for its history, and only a record with no
-history is erased."""
+"""Administrator-only delete of a student: only a record with no history is
+deleted and its number retired; a student with history is kept, and becomes
+Left after five years inactive (students/test_leaving.py)."""
 
 from __future__ import annotations
 
@@ -14,27 +14,10 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from data_imports.testing import legacy_record
-from gradings.legacy_matching import student_pool
-from gradings.legacy_services import (
-    link_legacy_record_to_student,
-)
-from gradings.models import (
-    CandidateAssessment,
-    CandidateOutcome,
-    GradingCandidate,
-    GradingSession,
-    Promotion,
-)
-from gradings.outcome_services import promote_candidate, propose_for_candidate
-from gradings.services import register_candidate
+from gradings.models import GradingCandidate, GradingSession
 from gradings.testing import (
     candidate,
-    finalised_outcome,
     grading_session,
-    locked_completed_candidate,
-    master,
-    override_master,
-    promoter,
     rank,
     student,
     user,
@@ -84,193 +67,12 @@ def test_a_student_with_no_history_is_erased_and_their_number_retired() -> None:
     student = _no_history_student()
     student_pk = student.pk
 
-    assert delete_student(student, _admin("student-delete-admin-1@example.com"))
+    delete_student(student, _admin("student-delete-admin-1@example.com"))
 
     assert not Student.objects.filter(pk=student_pk).exists()
     assert RetiredWksaId.objects.filter(wksa_id="123-4-500").exists()
     event = _event(student_pk)
     assert event.metadata["wksa_id"] == "123-4-500"
-    assert event.metadata["kept_for_their_history"] is False
-
-
-def test_a_student_is_not_deleted_while_their_grading_has_no_decision() -> None:
-    built = candidate(session=grading_session(title="Spring grading"))
-
-    with pytest.raises(ValidationError) as refused:
-        delete_student(built.student, _admin("student-delete-open@example.com"))
-
-    assert "'Spring grading'" in refused.value.message_dict["student"][0]
-    assert "not reached its final decision" in refused.value.message_dict["student"][0]
-    built.student.refresh_from_db()
-    assert built.student.deleted_at is None
-    assert GradingCandidate.objects.filter(pk=built.pk).exists()
-
-
-def test_a_proposal_is_not_a_final_decision() -> None:
-    built, _generated = locked_completed_candidate()
-    propose_for_candidate(
-        built,
-        CandidateOutcome.Outcome.PASS,
-        "Ready.",
-        user("student-delete-proposer@example.com"),
-    )
-
-    with pytest.raises(ValidationError, match="not reached its final decision"):
-        delete_student(built.student, _admin("student-delete-proposal@example.com"))
-
-
-def test_a_pass_waits_for_its_promotion() -> None:
-    built, _generated = locked_completed_candidate()
-    finalised_outcome(built)
-
-    with pytest.raises(ValidationError, match="promotion has not been recorded"):
-        delete_student(built.student, _admin("student-delete-unpromoted@example.com"))
-
-
-def test_after_the_decision_the_student_is_deleted_and_their_history_kept() -> None:
-    built, generated = locked_completed_candidate()
-    student = built.student
-    outcome = finalised_outcome(built)
-    promotion = promote_candidate(
-        outcome,
-        promoter("student-delete-kept@example.com"),
-    )
-    legacy = legacy_record(student=student)
-
-    kept = delete_student(student, _admin("student-delete-kept-admin@example.com"))
-
-    assert kept is False
-    student.refresh_from_db()
-    assert student.deleted_at is not None
-    assert GradingCandidate.objects.filter(pk=built.pk, student=student).exists()
-    assert CandidateAssessment.objects.filter(pk=generated.pk).exists()
-    assert CandidateOutcome.objects.filter(pk=outcome.pk).exists()
-    assert Promotion.objects.filter(pk=promotion.pk).exists()
-    legacy.refresh_from_db()
-    assert legacy.student_id == student.pk
-    # The number stays with the record that still holds it.
-    assert not RetiredWksaId.objects.filter(wksa_id=student.wksa_id).exists()
-    assert _event(student.pk).metadata["kept_for_their_history"] is True
-
-
-def test_a_fail_is_a_final_decision_too() -> None:
-    built, _generated = locked_completed_candidate()
-    finalised_outcome(
-        built,
-        proposed=CandidateOutcome.Outcome.FAIL,
-        final=CandidateOutcome.Outcome.FAIL,
-    )
-
-    assert not delete_student(built.student, _admin("student-delete-fail@example.com"))
-
-
-def test_a_student_taken_out_of_a_grading_can_be_deleted() -> None:
-    built = candidate()
-    # Taken out by cancelling that grading; withdrawal settles it the same
-    # way (gradings.services.unsettled_registrations).
-    GradingSession.objects.filter(pk=built.session_id).update(
-        status=GradingSession.Status.CANCELLED,
-    )
-
-    assert not delete_student(
-        built.student, _admin("student-delete-withdrawn@example.com")
-    )
-    assert GradingCandidate.objects.filter(pk=built.pk).exists()
-
-
-def test_a_deleted_student_is_gone_from_the_list_and_closed_to_changes() -> None:
-    built, _generated = locked_completed_candidate()
-    student = built.student
-    finalised_outcome(
-        built,
-        proposed=CandidateOutcome.Outcome.FAIL,
-        final=CandidateOutcome.Outcome.FAIL,
-    )
-    admin = _admin("student-delete-closed@example.com")
-    delete_student(student, admin)
-    client = APIClient()
-    client.force_authenticate(user=admin)
-
-    listed = client.get("/api/students/").json()
-    page = client.get(f"/api/students/{student.pk}/")
-    history = client.get(f"/api/students/{student.pk}/grading-history/")
-    edited = client.patch(f"/api/students/{student.pk}/", {"first_name": "X"})
-    again = client.delete(f"/api/students/{student.pk}/")
-    open_session = grading_session(status=GradingSession.Status.OPEN)
-    student.refresh_from_db()
-    with pytest.raises(ValidationError, match="has been deleted"):
-        register_candidate(
-            session=open_session,
-            student=student,
-            testing_for_rank=rank("YELLOW_STRIPE"),
-        )
-
-    rows = listed["results"] if isinstance(listed, dict) else listed
-    assert student.pk not in {row["id"] for row in rows}
-    assert page.status_code == 200
-    assert page.json()["deleted_at"] is not None
-    # Their status stays as it was; the page still must not offer them.
-    assert page.json()["status"] == Student.Status.ACTIVE
-    assert page.json()["can_be_graded"] is False
-    assert history.status_code == 200
-    assert edited.status_code == 404
-    assert again.status_code == 404
-
-
-def test_a_deleted_student_is_not_suggested_or_linked_to_new_records() -> None:
-    """Their existing historical records stay theirs; nothing new is linked
-    to a closed record, and they are not offered as a match (Codex, #192)."""
-    built, _generated = locked_completed_candidate()
-    finalised_outcome(
-        built,
-        proposed=CandidateOutcome.Outcome.FAIL,
-        final=CandidateOutcome.Outcome.FAIL,
-    )
-    deleted = built.student
-    kept = legacy_record(student=deleted)
-    admin = _admin("student-delete-legacy@example.com")
-    delete_student(deleted, admin)
-    deleted.refresh_from_db()
-    loose = legacy_record(source_name=deleted.full_name)
-
-    with pytest.raises(ValidationError, match="has been deleted"):
-        link_legacy_record_to_student(loose, deleted, actor=admin)
-    assert deleted.pk not in {student.pk for student in student_pool()}
-    kept.refresh_from_db()
-    assert kept.student_id == deleted.pk
-
-
-def test_a_deleted_students_kept_assessment_cannot_be_marked_or_changed() -> None:
-    """Withdrawn after lock, then deleted: their assessment stays exactly as
-    recorded, even for the Master who could otherwise still correct it
-    (Codex, #192 sweep)."""
-    from gradings.assessment_services import (
-        add_item_comment,
-        assessment_marks_open,
-        update_candidate_assessment_item,
-    )
-    from gradings.services import withdraw_locked_candidate
-
-    built, started = locked_completed_candidate()
-    withdraw_locked_candidate(
-        built,
-        "INJURY",
-        "Hurt in the warm-up.",
-        override_master("deleted-marks-withdrawer@example.com"),
-    )
-    marker = master("deleted-marks-master@example.com")
-    delete_student(built.student, _admin("deleted-marks-admin@example.com"))
-    started.refresh_from_db()
-    item = started.items.first()
-    assert item is not None
-
-    assert assessment_marks_open(started, marker) is False
-    for attempt in (
-        lambda: update_candidate_assessment_item(item, result="MET", assessor=marker),
-        lambda: add_item_comment(item, "Good form.", author=marker),
-    ):
-        with pytest.raises(ValidationError, match="has been deleted"):
-            attempt()
 
 
 def _served(student: Student, reader: User) -> dict[str, Any]:
@@ -280,17 +82,39 @@ def _served(student: Student, reader: User) -> dict[str, Any]:
     return body
 
 
-def test_the_record_says_whether_it_can_be_deleted_and_why_not() -> None:
-    # The student page follows these rather than finding out on the click.
+def test_a_student_with_history_is_kept_whatever_their_grading_reached() -> None:
+    # Registered, still undecided; or only an imported record.
+    registered = candidate(session=grading_session(title="Spring grading"))
+    imported = student(wksa_id="123-4-512")
+    legacy_record(student=imported)
+    admin = _admin("student-delete-history@example.com")
+
+    for kept in (registered.student, imported):
+        with pytest.raises(ValidationError, match="grading history"):
+            delete_student(kept, admin)
+        assert Student.objects.filter(pk=kept.pk).exists()
+    assert GradingCandidate.objects.filter(pk=registered.pk).exists()
+    assert not AuditEvent.objects.filter(action=AuditAction.STUDENT_DELETED).exists()
+
+
+def test_a_withdrawn_or_cancelled_registration_is_still_history() -> None:
+    built = candidate()
+    GradingSession.objects.filter(pk=built.session_id).update(
+        status=GradingSession.Status.CANCELLED,
+    )
+
+    with pytest.raises(ValidationError, match="grading history"):
+        delete_student(built.student, _admin("student-delete-cancelled@example.com"))
+
+
+def test_the_record_says_whether_it_can_be_deleted() -> None:
+    # The student page follows this rather than finding out on the click.
     admin = _admin("student-delete-flags-admin@example.com")
     free = _no_history_student("123-4-510")
-    held = candidate(session=grading_session(title="Spring grading")).student
+    held = candidate().student
 
     assert _served(free, admin)["can_be_deleted"] is True
-    assert _served(free, admin)["deletion_blocked_by"] is None
-    blocked = _served(held, admin)
-    assert blocked["can_be_deleted"] is False
-    assert "'Spring grading'" in blocked["deletion_blocked_by"]
+    assert _served(held, admin)["can_be_deleted"] is False
 
 
 def test_an_instructor_is_never_offered_the_delete() -> None:
@@ -298,20 +122,6 @@ def test_an_instructor_is_never_offered_the_delete() -> None:
     served = _served(_no_history_student("123-4-511"), instructor)
 
     assert served["can_be_deleted"] is False
-
-
-def test_a_deleted_record_is_not_offered_the_delete_again() -> None:
-    admin = _admin("student-delete-flags-again@example.com")
-    built, _generated = locked_completed_candidate()
-    finalised_outcome(
-        built,
-        proposed=CandidateOutcome.Outcome.FAIL,
-        final=CandidateOutcome.Outcome.FAIL,
-    )
-    assert not delete_student(built.student, admin)
-    built.student.refresh_from_db()
-
-    assert _served(built.student, admin)["can_be_deleted"] is False
 
 
 def test_api_admin_can_delete_student() -> None:

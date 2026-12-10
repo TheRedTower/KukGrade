@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KukGrade API
-  version: 0.3.0
+  version: 0.4.1
   description: Grading management API for Kuk Sool Won instructors and administrators.
 paths:
   /api/about/:
@@ -108,7 +108,6 @@ paths:
           - ASSESSMENT_GENERATED
           - ASSESSMENT_STARTED
           - ASSESSMENT_UPDATED
-          - AUDIT_REDACTED
           - CANDIDATE_DELETED
           - CANDIDATE_REGISTERED
           - CANDIDATE_UPDATED
@@ -163,7 +162,6 @@ paths:
         schema:
           type: string
           enum:
-          - AuditLog
           - CandidateAssessment
           - CandidateAssessmentItem
           - CandidateOutcome
@@ -384,7 +382,7 @@ paths:
         Administrator-only bulk data import.
 
         No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-        `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+        `accounts.groups._IMPORT`.
       parameters:
       - name: finished
         required: false
@@ -437,7 +435,7 @@ paths:
         Administrator-only bulk data import.
 
         No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-        `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+        `accounts.groups._IMPORT`.
       tags:
       - data-imports
       requestBody:
@@ -679,7 +677,7 @@ paths:
         Administrator-only bulk data import.
 
         No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-        `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+        `accounts.groups._IMPORT`.
       parameters:
       - in: path
         name: id
@@ -705,7 +703,7 @@ paths:
         Administrator-only bulk data import.
 
         No `INSTRUCTOR_GROUP` permission is ever granted for this app - see
-        `accounts.groups._DATA_IMPORT_PERMISSIONS`.
+        `accounts.groups._IMPORT`.
       parameters:
       - in: path
         name: id
@@ -1338,6 +1336,18 @@ paths:
         description: Number of results to return per page.
         schema:
           type: integer
+      - name: progress
+        required: false
+        in: query
+        description: 'Where the candidate stands: withdrawn, or still being graded
+          with their assessment not started, in progress or completed.'
+        schema:
+          type: string
+          enum:
+          - COMPLETED
+          - IN_PROGRESS
+          - NOT_STARTED
+          - WITHDRAWN
       - name: search
         required: false
         in: query
@@ -3043,7 +3053,9 @@ paths:
       - name: status
         required: false
         in: query
-        description: Comma-separated; one of ACTIVE, INACTIVE, LEFT.
+        description: Students who have left are listed only when asked for here, or
+          when listing one import's students. Comma-separated; one of ACTIVE, INACTIVE,
+          LEFT.
         schema:
           type: string
       tags:
@@ -3636,7 +3648,6 @@ components:
       - LEGACY_PERSON_SPLIT
       - LEGACY_PERSON_MERGED
       - LEGACY_RECORDS_MOVED
-      - AUDIT_REDACTED
       type: string
       description: |-
         * `SESSION_CREATED` - Grading session created
@@ -3685,7 +3696,6 @@ components:
         * `LEGACY_PERSON_SPLIT` - Historical person split
         * `LEGACY_PERSON_MERGED` - Historical people merged
         * `LEGACY_RECORDS_MOVED` - Historical records moved to another person
-        * `AUDIT_REDACTED` - Personal details erased from the audit log
     AgeBand:
       type: object
       description: 'One age band, from its code: label, description and programme.'
@@ -3847,19 +3857,6 @@ components:
       - reason
       - sequence
       - to_result_display
-    AssessmentStatusChoice:
-      type: object
-      description: |-
-        One of a set of choices, as every list of them is served: the value
-        sent back, and its name.
-      properties:
-        value:
-          $ref: '#/components/schemas/CandidateAssessmentStatusEnum'
-        label:
-          type: string
-      required:
-      - label
-      - value
     AssessmentSummaryCounts:
       type: object
       description: |-
@@ -3938,7 +3935,6 @@ components:
       - ImportBatch
       - LegacyGradingRecord
       - LegacyPerson
-      - AuditLog
       type: string
       description: |-
         * `GradingSession` - Grading session
@@ -3952,7 +3948,6 @@ components:
         * `ImportBatch` - Import
         * `LegacyGradingRecord` - Historical grading record
         * `LegacyPerson` - Historical person
-        * `AuditLog` - Audit log
     AuditEvent:
       type: object
       properties:
@@ -4083,8 +4078,14 @@ components:
           type: string
         description:
           type: string
+        grantable_to:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleEnum'
+          description: The roles whose accounts may hold this authority.
       required:
       - description
+      - grantable_to
       - label
       - value
     AuthorityEnum:
@@ -4743,24 +4744,36 @@ components:
       description: |-
         * `PROPOSED` - Proposed
         * `FINALISED` - Finalised
-    CandidatePromotionRequest:
-      type: object
-      properties:
-        notes:
-          type: string
-    CandidateStatusChoice:
+    CandidateProgressChoice:
       type: object
       description: |-
         One of a set of choices, as every list of them is served: the value
         sent back, and its name.
       properties:
         value:
-          $ref: '#/components/schemas/GradingCandidateStatusEnum'
+          $ref: '#/components/schemas/CandidateProgressEnum'
         label:
           type: string
       required:
       - label
       - value
+    CandidateProgressEnum:
+      enum:
+      - NOT_STARTED
+      - IN_PROGRESS
+      - COMPLETED
+      - WITHDRAWN
+      type: string
+      description: |-
+        * `NOT_STARTED` - Not started
+        * `IN_PROGRESS` - In progress
+        * `COMPLETED` - Completed
+        * `WITHDRAWN` - Withdrawn
+    CandidatePromotionRequest:
+      type: object
+      properties:
+        notes:
+          type: string
     ChangePasswordRequest:
       type: object
       description: |-
@@ -4808,14 +4821,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/StudentStatusChoice'
-        candidate_statuses:
+        candidate_progress:
           type: array
           items:
-            $ref: '#/components/schemas/CandidateStatusChoice'
-        assessment_statuses:
-          type: array
-          items:
-            $ref: '#/components/schemas/AssessmentStatusChoice'
+            $ref: '#/components/schemas/CandidateProgressChoice'
+          description: Where a candidate may stand in their grading, as the candidates
+            list's `progress` filter takes it.
         item_results:
           type: array
           items:
@@ -4866,9 +4877,8 @@ components:
             $ref: '#/components/schemas/StaffRankChoice'
           description: The ranks an instructor's account may hold, lowest first.
       required:
-      - assessment_statuses
       - authorities
-      - candidate_statuses
+      - candidate_progress
       - finished_import_statuses
       - import_kinds
       - import_row_outcomes
@@ -5290,6 +5300,10 @@ components:
           allOf:
           - $ref: '#/components/schemas/NextActionEnum'
           readOnly: true
+        is_withdrawn:
+          type: boolean
+          readOnly: true
+          description: Whether the candidate was taken out of the grading.
         can_be_finalised:
           type: boolean
           readOnly: true
@@ -5342,6 +5356,7 @@ components:
       - from_rank
       - from_rank_name
       - id
+      - is_withdrawn
       - next_action
       - outcome
       - prepare_assessment_blocked_by
@@ -5438,6 +5453,15 @@ components:
         candidate_id:
           type: integer
           nullable: true
+        syllabus_met_percent:
+          type: integer
+          nullable: true
+          description: For a grading taken as DBN, the share of the syllabus through
+            JKN met, as a whole percentage; null for any other grading.
+        short_of_readiness:
+          type: boolean
+          description: Whether a grading taken as DBN met less of the syllabus than
+            a first national testing needs. A warning, never a block.
       required:
       - age_band
       - age_band_display
@@ -5455,8 +5479,10 @@ components:
       - record_id
       - result_display
       - session_id
+      - short_of_readiness
       - source
       - source_testing_for_rank_text
+      - syllabus_met_percent
       - testing_for_rank_name
     GradingSession:
       type: object
@@ -8337,8 +8363,12 @@ components:
           $ref: '#/components/schemas/RoleEnum'
         label:
           type: string
+        rank_required:
+          type: boolean
+          description: Whether an account of this role holds a rank, chosen with it.
       required:
       - label
+      - rank_required
       - value
     RoleEnum:
       enum:
@@ -8562,6 +8592,10 @@ components:
         last_name:
           type: string
           maxLength: 150
+        full_name:
+          type: string
+          readOnly: true
+          description: Their first and last name.
         date_of_birth:
           type: string
           format: date
@@ -8574,6 +8608,10 @@ components:
           $ref: '#/components/schemas/StudentStatusEnum'
         status_display:
           type: string
+          readOnly: true
+        status_changed_at:
+          type: string
+          format: date-time
           readOnly: true
         can_be_graded:
           type: boolean
@@ -8588,25 +8626,41 @@ components:
           type: string
           nullable: true
           readOnly: true
+        stripes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'The stripes a DBN has earned: their passed gradings taken
+            as DBN. Null when the student is not DBN or the account cannot see grading
+            outcomes.'
+        stripes_label:
+          type: string
+          nullable: true
+          readOnly: true
+          description: 'The stripes as every screen shows them: "1 stripe" to "5 stripes",
+            then "5+ stripes". Null as stripes is.'
+        readiness_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: The share of the syllabus through JKN a DBN met at their latest
+            finalised grading taken as DBN, as a whole percentage. Null when the student
+            is not DBN, has no such grading yet, or the account cannot see grading
+            outcomes.
+        short_of_readiness:
+          type: boolean
+          readOnly: true
+          description: Whether that share is less than a first national testing needs.
+            A warning, never a block.
         can_be_deleted:
           type: boolean
           readOnly: true
-          description: 'Whether the viewer may delete this student now: they may delete
-            students, and no grading the student is in is waiting for its final decision.'
-        deletion_blocked_by:
-          type: string
-          nullable: true
-          readOnly: true
-          description: Why the student cannot be deleted yet, naming the grading that
-            waits for its decision; null when nothing stands in the way.
+          description: 'Whether the viewer may delete this student: they may delete
+            students, and nothing is recorded for the student (no grading, promotion
+            or imported record).'
         age_band_display:
           type: string
           readOnly: true
-        deleted_at:
-          type: string
-          format: date-time
-          readOnly: true
-          nullable: true
         created_at:
           type: string
           format: date-time
@@ -8619,16 +8673,20 @@ components:
       - current_rank
       - current_rank_name
       - date_of_birth
-      - deleted_at
-      - deletion_blocked_by
       - extra_information
       - first_name
+      - full_name
       - id
       - last_name
       - next_rank
       - next_rank_name
       - previous_wksa_ids
+      - readiness_percent
+      - short_of_readiness
+      - status_changed_at
       - status_display
+      - stripes
+      - stripes_label
       - wksa_id
       - wksa_id_can_change
     StudentExtraInfo:
@@ -8692,6 +8750,10 @@ components:
         last_name:
           type: string
           readOnly: true
+        full_name:
+          type: string
+          readOnly: true
+          description: Their first and last name.
         current_rank:
           type: integer
           readOnly: true
@@ -8721,6 +8783,32 @@ components:
           type: string
           nullable: true
           readOnly: true
+        stripes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: 'The stripes a DBN has earned: their passed gradings taken
+            as DBN. Null when the student is not DBN or the account cannot see grading
+            outcomes.'
+        stripes_label:
+          type: string
+          nullable: true
+          readOnly: true
+          description: 'The stripes as every screen shows them: "1 stripe" to "5 stripes",
+            then "5+ stripes". Null as stripes is.'
+        readiness_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: The share of the syllabus through JKN a DBN met at their latest
+            finalised grading taken as DBN, as a whole percentage. Null when the student
+            is not DBN, has no such grading yet, or the account cannot see grading
+            outcomes.
+        short_of_readiness:
+          type: boolean
+          readOnly: true
+          description: Whether that share is less than a first national testing needs.
+            A warning, never a block.
         age_band:
           allOf:
           - $ref: '#/components/schemas/AgeBandEnum'
@@ -8751,12 +8839,17 @@ components:
       - current_rank_code
       - current_rank_name
       - first_name
+      - full_name
       - id
       - last_name
       - next_rank
       - next_rank_name
+      - readiness_percent
+      - short_of_readiness
       - status
       - status_display
+      - stripes
+      - stripes_label
       - wksa_id
     StudentRankHistory:
       type: object

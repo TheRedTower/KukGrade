@@ -7,11 +7,12 @@ thin function per action rather than recording scattered across serializers.
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
-from typing import TYPE_CHECKING, Any
+from datetime import date, datetime
+from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
@@ -19,12 +20,13 @@ from django.utils import timezone
 
 from accounts.models import User
 from audit.models import AuditAction
-from audit.recording import record, record_many, student_label
+from audit.recording import changes, record, record_many, student_label
 from gradings.locking import lock_sessions, lock_student
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import (
-    STUDENT_DELETED_MESSAGE,
+    STUDENT_LEFT_MESSAGE,
+    YEARS_INACTIVE_BEFORE_LEFT,
     PreviousWksaId,
     RetiredWksaId,
     Student,
@@ -32,13 +34,12 @@ from students.models import (
 )
 from syllabus.age import resolve_age_band
 
-if TYPE_CHECKING:
-    from gradings.models import GradingCandidate
+logger = logging.getLogger(__name__)
 
 # Registered for another grading between reading and locking: that session
 # is not locked, and locking it now would break the order, so start again.
 REGISTERED_MEANWHILE_MESSAGE = (
-    "This student was registered for another grading while being {doing}. Try again."
+    "This student was registered for another grading while being changed. Try again."
 )
 
 
@@ -48,7 +49,7 @@ def _snapshot(student: Student) -> dict[str, Any]:
         "wksa_id": student.wksa_id,
         "first_name": student.first_name,
         "last_name": student.last_name,
-        "date_of_birth": str(student.date_of_birth),
+        "date_of_birth": str(student.date_of_birth or ""),
         "current_rank": student.current_rank.code,
         "status": student.status,
     }
@@ -65,9 +66,7 @@ def _audited_change(
     rebanded: list[dict[str, Any]],
 ) -> dict[str, Any]:
     return {
-        "changed_fields": [key for key in before if before[key] != after[key]],
-        "before": {k: v for k, v in before.items() if k not in _PERSONAL_FIELDS},
-        "after": {k: v for k, v in after.items() if k not in _PERSONAL_FIELDS},
+        **changes(before, after, kept_out=_PERSONAL_FIELDS),
         "rebanded": rebanded,
     }
 
@@ -270,7 +269,7 @@ def _check_registrations_still_in_session(
         raise ValidationError(
             {
                 field: [
-                    REGISTERED_MEANWHILE_MESSAGE.format(doing="changed"),
+                    REGISTERED_MEANWHILE_MESSAGE,
                 ],
             },
         )
@@ -383,10 +382,19 @@ def update_student(
         date_of_birth is not None or current_rank is not None,
     )
     locked = lock_student(student.pk)
-    if locked.deleted_at is not None:
-        # Checked on the locked row: an edit that loaded the student just
-        # before a deletion committed must not change the closed record.
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
+    if status == Student.Status.LEFT and locked.status != Student.Status.LEFT:
+        raise ValidationError(
+            {
+                "status": [
+                    "A student becomes Left only after "
+                    f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
+                ],
+            },
+        )
+    if locked.status == Student.Status.LEFT and status in (None, Student.Status.LEFT):
+        # Checked on the locked row: their record is closed, so the only
+        # change is reinstating them.
+        raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     before = _snapshot(locked)
     if date_of_birth is not None:
         _check_registrations_still_in_session(
@@ -411,8 +419,9 @@ def update_student(
         locked.date_of_birth = date_of_birth
     if current_rank is not None:
         locked.current_rank = current_rank
-    if status is not None:
+    if status is not None and status != locked.status:
         locked.status = status
+        locked.status_changed_at = timezone.now()
     # The same normalising clean() that save() runs, so a resent value that
     # only differs by surrounding whitespace still counts as unchanged.
     locked.full_clean()
@@ -462,48 +471,6 @@ def update_student(
     return locked
 
 
-def student_deletion_blocker(student: Student) -> str | None:
-    """Why this student cannot be deleted yet, or None when they can.
-
-    A student is never deleted before a final decision (owner, 2026-11-07):
-    while a grading for them has not reached its result, they stay. Once it
-    has, the decision is recorded and the student may be deleted after the
-    fact, their history kept (delete_student).
-    """
-    from gradings.services import unsettled_registrations
-
-    registration = (
-        unsettled_registrations()
-        .filter(student=student)
-        .select_related("session")
-        .order_by("session__grading_date", "session_id")
-        .first()
-    )
-    if registration is None:
-        return None
-    title = registration.session.title
-    if _has_final_decision(registration):
-        # A Pass is settled by the promotion that follows it.
-        return (
-            f"This student passed in the grading '{title}' and their promotion "
-            "has not been recorded yet. They can be deleted once it has."
-        )
-    return (
-        f"This student is in the grading '{title}', which has not reached its "
-        "final decision for them yet. They can be deleted once that decision "
-        "is recorded, or once they are taken out of that grading."
-    )
-
-
-def _has_final_decision(registration: GradingCandidate) -> bool:
-    from gradings.models import CandidateOutcome
-
-    return CandidateOutcome.objects.filter(
-        candidate=registration,
-        status=CandidateOutcome.Status.FINALISED,
-    ).exists()
-
-
 def student_has_history(student: Student) -> bool:
     """Whether anything is recorded for this student: any grading they were
     in, a promotion, or an imported grading record."""
@@ -522,95 +489,127 @@ def student_has_history(student: Student) -> bool:
     )
 
 
+HAS_HISTORY_MESSAGE = (
+    "This student has grading history, so their record is kept. Once they "
+    f"have been Inactive for {YEARS_INACTIVE_BEFORE_LEFT} years they become "
+    "Left."
+)
+
+
 @transaction.atomic
-def delete_student(student: Student, actor: User) -> bool:
-    """Delete a student. True when the record is erased, False when it is
-    kept for their history.
+def delete_student(student: Student, actor: User) -> None:
+    """Erase a student added by mistake, twice or for testing.
 
-    Refused while a grading for them has not reached its final decision
-    (student_deletion_blocker). After that, a student with history - any
-    grading they were in, its marks and decision, a promotion, an imported
-    record - is deleted from the lists but kept, so every past grading still
-    shows who it was (owner, 2026-11-07): their record can no longer be
-    changed, registered or found in a search, and their WKSA IDs stay with
-    it. A record with no history at all (added by mistake, a duplicate, test
-    data) is erased, and its numbers retired so no one else is given them
-    (owner, 2026-10-20).
+    Only a record with no history at all: a student with any grading, a
+    promotion or an imported record is kept, and becomes Left after
+    YEARS_INACTIVE_BEFORE_LEFT years inactive (owner, 2026-12-09). Their
+    numbers are retired so no one else is given them (owner, 2026-10-20).
     """
-    # Sessions before the student, as every grading write takes them
-    # (gradings/locking.py), so a decision or registration in one of their
-    # gradings cannot slip past the checks below.
-    from gradings.models import GradingCandidate
-
-    sessions = set(
-        GradingCandidate.objects.filter(student_id=student.pk).values_list(
-            "session_id",
-            flat=True,
-        ),
-    )
-    lock_sessions(sessions)
     locked = lock_student(student.pk)
-    if locked.deleted_at is not None:
-        raise ValidationError({"student": ["This student has already been deleted."]})
-    registered_since = (
-        set(
-            GradingCandidate.objects.filter(student=locked).values_list(
-                "session_id",
-                flat=True,
-            ),
-        )
-        - sessions
+    # Read under the student lock, which registering also takes, so a
+    # registration made meanwhile is seen.
+    if student_has_history(locked):
+        raise ValidationError({"student": [HAS_HISTORY_MESSAGE]})
+    retired = [
+        locked.wksa_id,
+        *locked.previous_wksa_ids.values_list("wksa_id", flat=True),
+    ]
+    lock_wksa_ids(*retired)
+    RetiredWksaId.objects.bulk_create(
+        [RetiredWksaId(wksa_id=wksa_id) for wksa_id in retired],
     )
-    if registered_since:
-        # Registered into another session in the moment between reading the
-        # sessions and taking the locks. That session is not locked, and
-        # locking it now would break the order, so start again instead.
-        raise ValidationError(
-            {
-                "student": [
-                    REGISTERED_MEANWHILE_MESSAGE.format(doing="deleted"),
-                ],
-            },
-        )
-
-    # Read under the locks, so a registration or decision made meanwhile is
-    # seen.
-    blocker = student_deletion_blocker(locked)
-    if blocker is not None:
-        raise ValidationError({"student": [blocker]})
-
-    keep = student_has_history(locked)
-    retired: list[str] = []
-    if not keep:
-        # Their numbers go with them, never to anyone else (owner, 2026-10-20).
-        retired = [
-            locked.wksa_id,
-            *locked.previous_wksa_ids.values_list("wksa_id", flat=True),
-        ]
-        lock_wksa_ids(*retired)
-        RetiredWksaId.objects.bulk_create(
-            [RetiredWksaId(wksa_id=wksa_id) for wksa_id in retired],
-        )
-
     record(
         AuditAction.STUDENT_DELETED,
         locked,
-        (
-            f"{student_label(locked, first=True)} deleted; their grading "
-            "history is kept."
-            if keep
-            else f"{student_label(locked, first=True)} permanently deleted."
-        ),
+        f"{student_label(locked, first=True)} permanently deleted.",
         actor=actor,
-        metadata={
-            "wksa_id": locked.wksa_id,
-            "previous_wksa_ids": retired[1:],
-            "kept_for_their_history": keep,
-        },
+        metadata={"wksa_id": locked.wksa_id, "previous_wksa_ids": retired[1:]},
     )
-    if keep:
-        locked.deleted_at = timezone.now()
-        locked.save(update_fields=["deleted_at", "updated_at"])
-        return False
     locked.delete()
+
+
+def _years_before(moment: datetime, years: int) -> datetime:
+    try:
+        return moment.replace(year=moment.year - years)
+    except ValueError:  # 29 February, in a year without one
+        return moment.replace(year=moment.year - years, day=28)
+
+
+def leave_long_inactive_students(now: datetime | None = None) -> int:
+    """Set Left every student Inactive for YEARS_INACTIVE_BEFORE_LEFT years,
+    keeping everything (owner, 2026-12-09). Run by the hourly
+    sweep. A student in a grading that has not reached its result waits for
+    it, and one who took a grading dated within those years has not left. Returns
+    how many left."""
+    cutoff = _years_before(now or timezone.now(), YEARS_INACTIVE_BEFORE_LEFT)
+    due = Student.objects.filter(
+        status=Student.Status.INACTIVE,
+        status_changed_at__lte=cutoff,
+    ).values_list("pk", flat=True)
+    left, failed = 0, 0
+    for pk in list(due):
+        # One who cannot leave must not hold up everyone after them.
+        try:
+            left += _leave(pk, cutoff)
+        except Exception:
+            logger.exception("Student #%s could not be set Left.", pk)
+            failed += 1
+    if failed:
+        msg = f"{left} student(s) set Left; {failed} could not be (see the log)."
+        raise RuntimeError(msg)
+    return left
+
+
+@transaction.atomic
+def _leave(student_id: int, cutoff: datetime) -> bool:
+    from gradings.models import (
+        GradingCandidate,
+        GradingSession,
+        LegacyGradingRecord,
+        legacy_result,
+    )
+    from gradings.services import unsettled_registrations
+
+    locked = lock_student(student_id)
+    since = cutoff.date()
+    if (
+        locked.status != Student.Status.INACTIVE
+        or locked.status_changed_at > cutoff
+        or unsettled_registrations().filter(student=locked).exists()
+        # A student who took a grading since has not gone, whatever their
+        # status says; a withdrawal or a cancelled grading proves nothing.
+        or GradingCandidate.objects.not_withdrawn()
+        .exclude(session__status=GradingSession.Status.CANCELLED)
+        .filter(student=locked, session__grading_date__gt=since)
+        .exists()
+        # So is one graded since in the imported history, on a record confirmed
+        # as theirs (one waiting is only a name match); a record with only
+        # its month counts if that month reaches into the five years.
+        or any(
+            not imported.is_void
+            and legacy_result(imported)
+            and (
+                imported.grading_date > since
+                if imported.grading_date
+                else (imported.cycle_year, imported.cycle_month)
+                >= (since.year, since.month)
+            )
+            # Linking a record to them takes their lock, so these hold still.
+            for imported in LegacyGradingRecord.objects.filter(student=locked)
+        )
+    ):
+        return False
+    before = _snapshot(locked)
+    locked.status = Student.Status.LEFT
+    locked.status_changed_at = timezone.now()
+    locked.save()
+    record(
+        AuditAction.STUDENT_STATUS_CHANGED,
+        locked,
+        (
+            f"{student_label(locked, first=True)} status changed from Inactive "
+            f"to Left after {YEARS_INACTIVE_BEFORE_LEFT} years."
+        ),
+        metadata=_audited_change(before, _snapshot(locked), []),
+    )
     return True

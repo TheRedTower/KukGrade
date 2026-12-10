@@ -52,6 +52,15 @@ Want something here, or something that is missing? Open an
 
 ## Planned
 
+- [ ] **Black belt testing** (DBN to JKN, owner 2026-12-09). DBN stripes (shown to 5, then
+      5+) and the readiness percentage are in place, on screens and PDFs. Still to come: recording national testings (date, place, pass or
+      fail); the testing cycle, which starts only at a passed national and counts one test a
+      quarter, six to eight for JKN; one tracker per candidate showing the tests counted, the
+      latest percentage against its target (75%, then 95% before being put forward, a warning
+      only) and how long the cycle has run; and the promotion to JKN with the black belt ID.
+      Every grading assesses the cumulative syllabus, black belt ones included; the ranks above
+      JKN follow once their charts are entered.
+
 - [ ] **Optional email** (via [Resend](https://resend.com)): welcome, password-reset and
       password-changed messages, and forgotten-password recovery. KukGrade works fully without
       email and always will; this is an enhancement. The design is settled: email is
@@ -83,23 +92,13 @@ Want something here, or something that is missing? Open an
 
 ## Needs a decision first
 
-- **Black belt syllabus.** The app holds the syllabus up to Jo Kyo Nim. The charts for the
-  ranks above it (Kyo Sa Nim and up) are not included; a school that needs them can enter them
-  as syllabus data. Until then those ranks are kept out of the syllabus screen and the
-  grading flow, and appear again by themselves once their syllabus is recorded. To decide: whether a black belt grading assesses its own chart on top of the
-  cumulative lower ranks, as every grading does today.
-- **Black belt testing.** Black belt candidates register and pay the national association, then
-  must sit a minimum number of gradings (six for Jo Kyo Nim, more above) before a final national
-  testing. What KukGrade should model of this (registration, the count, national testings as
-  sessions or as outside events) is not yet decided.
 - **Offline use.** Whether grading must work without a connection, and how conflicts are
   resolved when it reconnects, before any PWA or local-storage work.
 - **Explicit syllabus versions.** Copying requirement text into every assessment already keeps
   history reproducible, so publishing named syllabus versions is deferred until there is a need.
-- **Erasing a former student's personal details on request.** Deleting a student who has
-  been in a grading keeps their record whole, so their history shows who it was
-  (2026-11-07). To decide: whether an erasure request should blank their name and date of
-  birth on that kept record while the gradings stay.
+- **Erasing a student with history on request.** Leaving keeps a student's details so they
+  can be reinstated (owner, 2026-12-09), so nothing in the app erases the details of a student
+  with history. To decide: whether an erasure request can be met, how, and by whom.
 - **Backup ownership and retention** guidance for schools that host it themselves.
 - **How long audit events are kept.** The log is permanent today and the retention period is
   not set; the erasure procedure in [Privacy](privacy.md) works whatever it turns out to be.
@@ -107,18 +106,16 @@ Want something here, or something that is missing? Open an
 ## Deferred until there is a real need
 
 Certificates, notifications, payments, student or parent self-service, a background worker,
-and running more than one application worker (the sign-in throttle needs a shared cache first).
+and running more than one application worker (the rate limits need a shared cache first).
 
 ## Known limitations
 
 - The container serves HTTPS with a self-signed certificate by default, so browsers warn. Use one of
   the [proxy recipes](installation.md#choose-how-people-reach-it) or your own certificate for real use.
 - Backups are documented but not scheduled for you.
-- Abandoned import uploads are cleared by the next upload or the next start of the container, not on a
-  timer: a server that is never restarted and receives no uploads keeps one until then. For a firm
-  limit, run `expire_stale_import_batches` from a scheduler ([installation](installation.md#maintenance)).
-- Data erasure on request: a student's name and date of birth can be erased from older audit events with `redact_student_audit` ([Privacy](privacy.md)); deleting the student, their grading history and any other copies (backups) remains manual.
-- The emergency Django admin is view-only for grading and student data. A record that
-  needs correcting is corrected in KukGrade, or by calling the service from a shell.
+- Data erasure on request: the audit log holds no names, dates of birth or typed text, so there is nothing to erase from it; the student's record and the copies outside the app (backups, PDFs) remain manual ([Privacy](privacy.md)).
+- The emergency Django admin is view-only for grading and student data, and for the role
+  groups. A record that needs correcting is corrected in KukGrade, or by calling the
+  service from a shell; a role group's permissions change only in code, by a migration.
 - The Cloudflare Tunnel and Pangolin Compose recipes follow the providers' documentation but have not
   been tried against the real services.

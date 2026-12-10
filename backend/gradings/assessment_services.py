@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -11,7 +11,7 @@ from accounts.models import User
 from accounts.people import title_of
 from accounts.permissions import FINAL_GRADING_DECISION_PERMISSION
 from audit.models import AuditAction
-from audit.recording import grading_context, record, student_label
+from audit.recording import changes, grading_context, record, student_label
 from gradings.locking import (
     lock_assessment,
     lock_candidate,
@@ -28,6 +28,7 @@ from gradings.models import (
     GradingCandidate,
 )
 from gradings.service_support import each_independently, unique_violation_on
+from kukgrade import kept
 from syllabus.models import AgeBand
 from syllabus.services import (
     EffectiveSyllabusRequirement,
@@ -38,9 +39,6 @@ ASSESSMENT_HOLDS_FINAL_DECISION = (
     "This assessment holds a final decision, which is never erased."
 )
 
-STUDENT_DELETED_MESSAGE = (
-    "This student has been deleted, so their assessment is kept as recorded."
-)
 ALREADY_HAS_FORM_MESSAGE = "This candidate already has an assessment form."
 WITHDRAWN_MESSAGE = "Withdrawn candidates cannot be assessed."
 MARK_STARTED_MESSAGE = "Assessment must be started before item results can be changed."
@@ -68,6 +66,16 @@ def _result_label(result: str) -> str:
     return str(CandidateAssessmentItem.Result(result).label)
 
 
+def assessment_deletion_blocker(
+    assessment: CandidateAssessment,
+) -> dict[str, list[str]] | None:
+    """Why the assessment cannot be deleted, or None when it can: the one
+    statement of the rule, asked by the delete and by the screen's flag."""
+    if holds_final_decision(assessment.candidate):
+        return {"assessment": [ASSESSMENT_HOLDS_FINAL_DECISION]}
+    return None
+
+
 @transaction.atomic
 def delete_candidate_assessment(
     assessment: CandidateAssessment,
@@ -79,15 +87,19 @@ def delete_candidate_assessment(
     (`session_deletion_blocker`): an assessment whose outcome is finalised is
     refused, so no promotion is ever undone and no rank rolled back here. A
     proposal is removed with it. A proposal refuses ordinary delete(), so it
-    goes through the unbound base QuerySet.delete, the one sanctioned bypass
-    (administrator-gated, see accounts.groups._DATA_CLEANUP_PERMISSIONS).
+    goes through kukgrade.kept.bypass_delete (administrator-gated, see
+    accounts.groups._DATA_CLEANUP).
     """
     locked = lock_assessment(assessment.pk)
     outcome = getattr(locked, "outcome", None)
-    if holds_final_decision(locked.candidate):
-        raise ValidationError({"assessment": [ASSESSMENT_HOLDS_FINAL_DECISION]})
+    blocker = assessment_deletion_blocker(locked)
+    if blocker is not None:
+        raise ValidationError(blocker)
     if outcome is not None:
-        models.QuerySet.delete(CandidateOutcome.objects.filter(pk=outcome.pk))
+        kept.bypass_delete(
+            CandidateOutcome.objects.filter(pk=outcome.pk),
+            reason="A deleted assessment's proposal goes with it.",
+        )
 
     record(
         AuditAction.ASSESSMENT_DELETED,
@@ -117,7 +129,7 @@ def delete_candidate_assessment(
 
 def validate_assessment_generation_candidate(candidate: GradingCandidate) -> None:
     # A withdrawal is said first: reopening the roster would not change it.
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_withdrawn:
         raise ValidationError(
             {
                 "candidate": [
@@ -286,7 +298,7 @@ def validate_assessment_can_start(assessment: CandidateAssessment) -> None:
             {"status": ["Only not-started assessments can be started."]},
         )
     # A withdrawal is said first: opening the session would not change it.
-    if assessment.candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if assessment.candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": [WITHDRAWN_MESSAGE]},
         )
@@ -331,7 +343,7 @@ def validate_assessment_can_complete(
         raise ValidationError(
             {"session": ["Assessments can only be completed in an open session."]},
         )
-    if assessment.candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if assessment.candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": ["Withdrawn candidates cannot be completed."]},
         )
@@ -380,8 +392,6 @@ def update_candidate_assessment(
     locked_assessment = lock_assessment(assessment.pk)
     if locked_assessment.status == CandidateAssessment.Status.COMPLETED:
         raise ValidationError({"status": ["A completed assessment cannot be changed."]})
-    if locked_assessment.candidate.student.deleted_at is not None:
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
 
     previous_notes = locked_assessment.notes
     if notes is not None:
@@ -432,8 +442,8 @@ def update_candidate_assessment(
             f"Assessment for {student_label(locked_assessment.candidate.student)} "
             f"{locked_assessment.get_status_display().lower()}."
         )
-    # Like an item's notes, the overall observation is a written judgement:
-    # a change keeps both versions, so it cannot be silently rewritten.
+    # The overall observation is typed text: the log records that it
+    # changed, by whom and when, and the assessment holds the words.
     record(
         recorded_action,
         locked_assessment,
@@ -442,10 +452,10 @@ def update_candidate_assessment(
         metadata={
             **grading_context(locked_assessment.candidate),
             **(
-                {
-                    "before": {"notes": previous_notes},
-                    "after": {"notes": locked_assessment.notes},
-                }
+                changes(
+                    {"notes": previous_notes},
+                    {"notes": locked_assessment.notes},
+                )
                 if notes_changed
                 else {}
             ),
@@ -503,9 +513,6 @@ def _validate_assessment_open_for_item_work(
     """
     if assessment.status == CandidateAssessment.Status.NOT_STARTED:
         raise ValidationError({"assessment": [started_message]})
-    if assessment.candidate.student.deleted_at is not None:
-        # A deleted student's assessment is kept as recorded, never changed.
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
     session = assessment.candidate.session
     if session.is_locked:
         if not actor.has_perm(FINAL_GRADING_DECISION_PERMISSION):
@@ -528,7 +535,7 @@ def _validate_assessment_open_for_item_work(
             )
     elif not session.marking_open:
         raise ValidationError({"session": [closed_message]})
-    if assessment.candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if assessment.candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": [WITHDRAWN_MESSAGE]},
         )
@@ -648,7 +655,16 @@ def update_candidate_assessment_item(
         locked_item.assessor = assessor
         locked_item.assessor_title = title_of(assessor)
         locked_item.assessed_at = timezone.now()
-    locked_item.save()
+    # Only the mark: the copy of the syllabus is written once, as prepared.
+    locked_item.save(
+        update_fields=[
+            "result",
+            "assessor",
+            "assessor_title",
+            "assessed_at",
+            "updated_at",
+        ]
+    )
     last = AssessmentItemResultChange.objects.filter(item=locked_item).aggregate(
         last=Max("sequence"),
     )["last"]

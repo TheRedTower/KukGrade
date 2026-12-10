@@ -154,6 +154,49 @@ def test_the_app_stopping_stops_the_database_and_passes_its_code_on(
     assert database.signals == [signal.SIGINT]
 
 
+def test_abandoned_uploads_are_swept_while_the_container_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    monkeypatch.setattr(serve, "SWEEP_SECONDS", 0)
+    stopping = [False]
+    swept: list[FakeProcess] = []
+
+    def sweep() -> FakeProcess:
+        swept.append(FakeProcess(0))
+        stopping[0] = len(swept) == 2
+        return swept[-1]
+
+    app, database = FakeProcess(), FakeProcess()
+    assert serve.supervise(app, database, stopping, sweep=sweep) == 0  # type: ignore[arg-type]
+    assert len(swept) == 2
+
+
+def test_a_stuck_sweep_is_not_doubled_and_never_holds_up_a_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stopping = [False]
+    ticks: list[None] = []
+
+    def tick(_: float) -> None:
+        ticks.append(None)
+        stopping[0] = len(ticks) == 3
+
+    monkeypatch.setattr(time, "sleep", tick)
+    monkeypatch.setattr(serve, "SWEEP_SECONDS", 0)
+    stuck = FakeProcess()
+    swept: list[FakeProcess] = []
+
+    def sweep() -> FakeProcess:
+        swept.append(stuck)
+        return stuck
+
+    app, database = FakeProcess(), FakeProcess()
+    assert serve.supervise(app, database, stopping, sweep=sweep) == 0  # type: ignore[arg-type]
+    assert swept == [stuck]
+    assert stuck.signals == [signal.SIGTERM]
+
+
 def test_the_module_runs_as_a_program() -> None:
     assert Path(serve.__file__).name == "serve.py"
     result = subprocess.run(
@@ -237,7 +280,7 @@ def test_start_up_sweeps_abandoned_uploads_after_migrating_and_never_stops_for_i
     assert [command for command, _ in ran] == [
         ["manage.py", "migrate", "--noinput"],
         ["manage.py", "issue_setup_code"],
-        ["manage.py", "expire_stale_import_batches"],
+        ["manage.py", "sweep"],
     ]
     # Migrating must succeed to start; the sweep must not decide whether to.
     assert [check for _, check in ran] == [True, True, False]

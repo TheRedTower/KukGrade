@@ -18,6 +18,7 @@ import { SearchField } from "./SearchField";
 import { usePagedQuery } from "./usePagedQuery";
 import { useUrlFilters } from "./useUrlFilters";
 import { Button } from "./Button";
+import { DbnStanding } from "./DbnStanding";
 import { counted } from "./plural";
 import { Field } from "./Field";
 import { Select } from "./Select";
@@ -101,7 +102,7 @@ export function StudentsScreen() {
           {(control) => (
             <Select
               {...control}
-              all="All statuses"
+              all="Current students"
               options={studentStatuses}
               value={statusFilter}
               onChange={(value) => filters.set({ status: value })}
@@ -152,6 +153,7 @@ export function StudentsScreen() {
               }
             >
               No records match your active search and filter criteria.
+              {statusFilter === "" && " Students who have left are under the Left status."}
             </EmptyState>
           ) : sourceImport ? (
             <EmptyState framed title="No students from this import">
@@ -182,11 +184,7 @@ export function StudentsScreen() {
                   key: "student",
                   header: "Student",
                   primary: true,
-                  render: (student) => (
-                    <span className="item-title">
-                      {student.first_name} {student.last_name}
-                    </span>
-                  ),
+                  render: (student) => <span className="item-title">{student.full_name}</span>,
                 },
                 {
                   key: "wksa",
@@ -196,7 +194,12 @@ export function StudentsScreen() {
                 {
                   key: "rank",
                   header: "Current rank",
-                  render: (student) => student.current_rank_name || student.current_rank_code,
+                  render: (student) => (
+                    <>
+                      {student.current_rank_name || student.current_rank_code}
+                      <DbnStanding student={student} />
+                    </>
+                  ),
                 },
                 {
                   key: "status",
@@ -229,7 +232,7 @@ export function StudentsScreen() {
                       variant="ghost"
                       small
                       onClick={() => navigate(`/students/${student.id}`)}
-                      aria-label={`View record for ${student.first_name} ${student.last_name}`}
+                      aria-label={`View record for ${student.full_name}`}
                     >
                       <span>View student</span>
                       <ArrowRightIcon />

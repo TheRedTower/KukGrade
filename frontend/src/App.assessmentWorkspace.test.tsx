@@ -74,6 +74,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     id: 1,
     first_name: "Alex",
     last_name: "Carter",
+    full_name: "Alex Carter",
     wksa_id: "KG-0264",
     current_rank: 1,
     current_rank_code: "YELLOW_STRIPE",
@@ -84,6 +85,10 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     can_be_graded: true,
     next_rank: null,
     next_rank_name: null,
+    stripes: null,
+    stripes_label: null,
+    readiness_percent: null,
+    short_of_readiness: false,
     status_display: "Active",
     current_grading: null,
   };

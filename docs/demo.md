@@ -20,9 +20,19 @@ services the application uses, so the audit log and the promotion ledger are gen
 
 - two **completed** gradings, with promotions, a Fail, a Conditional and a Pass the Master
   gave against the instructor's recommendation;
-- a **locked** grading whose instructors' recommended verdicts are waiting for the Master;
+- a DBN with two **stripes** from those gradings: the first short of the 75% of the syllabus a
+  first national testing needs (shown as a warning in their history), the second past it;
+  another DBN who failed well short of 75% (no stripe, and a warning beside their readiness on
+  the student list), and one with no grading yet;
+- a student who has **left**: inactive for five years, their details kept, ready to reinstate;
+- a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
+  including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.
+  One mark was changed with a reason before the lock, the Master corrected another after it
+  (flagged "after the lock" on the board and the record);
 - an **open** grading today, some assessments finished, some part way (with comments), some
   not started, and one candidate withdrawn;
+- a **cancelled** grading the administrator has archived (under "Archived gradings", ready to
+  restore);
 - a **planned** grading with a few candidates registered, and many students not yet in any
   grading so the cohort builder can be tried (including a Jo Kyo Nim candidate);
 - some imported historical records, grouped into people: some linked to students and some
@@ -42,7 +52,9 @@ themselves, and uploading files. The server refuses these; the page says so.
 
 ## Many people at once
 
-Any number of people can be signed in to the same account: each sign-in has its own session.
+Any number of people can be signed in to the same account: each sign-in has its own session. A rate limit counted per account (PDF exports, 60 a minute in the demo) is
+shared by everyone signed in to it, so one visitor asking too often holds the others back
+for a minute.
 Everyone shares one club, so you see each other's changes. The app runs one worker with 16
 threads in demo mode, and the sign-in limit is raised to 60 a minute for each address, because
 visitors share offices and schools.

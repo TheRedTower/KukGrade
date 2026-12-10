@@ -16,6 +16,8 @@ from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from ranks.models import Rank
 from students.models import Student
+from students.services import update_student
+from students.testing import leave
 from syllabus.models import SyllabusRequirement
 
 pytestmark = pytest.mark.django_db
@@ -180,25 +182,23 @@ def test_inactive_students_can_still_be_graded() -> None:
 
 
 def test_a_student_who_has_left_cannot_be_graded() -> None:
-    learner = Student.objects.create(**student_kwargs(wksa_id="123-4-505"))
-    learner.status = Student.Status.LEFT
-    learner.save()
+    learner = leave(Student.objects.create(**student_kwargs(wksa_id="123-4-505")))
 
     assert learner.can_be_graded is False
 
 
-def test_leaving_is_reversible_and_keeps_history() -> None:
-    learner = Student.objects.create(**student_kwargs(wksa_id="123-4-506"))
+def test_a_student_who_left_is_reinstated_as_they_were() -> None:
+    learner = leave(Student.objects.create(**student_kwargs(wksa_id="123-4-506")))
     original_rank = learner.current_rank
+    name = learner.full_name
 
-    learner.status = Student.Status.LEFT
-    learner.save()
-    learner.status = Student.Status.ACTIVE
-    learner.save()
+    update_student(learner, status=Student.Status.ACTIVE)
 
     learner.refresh_from_db()
     assert learner.can_be_graded is True
+    assert learner.full_name == name
     assert learner.current_rank == original_rank
+    assert learner.wksa_id == "123-4-506"
 
 
 def test_invalid_student_status_is_rejected_by_the_database() -> None:
@@ -390,15 +390,11 @@ def test_status_filter_and_search_and_rank_filter_work() -> None:
         last_name="Diaz",
         current_rank=yellow_stripe.id,
     )
-    client.patch(
-        f"/api/students/{left_student['id']}/",
-        {"status": Student.Status.LEFT},
-        format="json",
-    )
+    leave(Student.objects.get(pk=left_student["id"]))
 
     by_status = client.get(f"/api/students/?status={Student.Status.LEFT}").json()
     by_rank = client.get(
-        f"/api/students/?current_rank_code={yellow_stripe.code}",
+        f"/api/students/?current_rank_code={yellow_stripe.code}&status=LEFT",
     ).json()
     by_search = client.get("/api/students/?search=kim").json()
     unknown_status = client.get("/api/students/?status=NONSENSE").json()
@@ -432,15 +428,13 @@ def test_can_be_graded_reflects_status_in_the_student_list() -> None:
     created = create_via_api(client, wksa_id="123-4-520")
 
     def listed() -> bool:
-        body = client.get("/api/students/?search=123-4-520").json()
+        body = client.get(
+            "/api/students/?search=123-4-520&status=ACTIVE,LEFT",
+        ).json()
         return bool(body["results"][0]["can_be_graded"])
 
     assert listed() is True
-    client.patch(
-        f"/api/students/{created['id']}/",
-        {"status": Student.Status.LEFT},
-        format="json",
-    )
+    leave(Student.objects.get(pk=created["id"]))
     assert listed() is False
 
 
@@ -457,7 +451,10 @@ def test_can_be_graded_is_served_on_the_student_record() -> None:
 
     assert served(Student.Status.ACTIVE) is True
     assert served(Student.Status.INACTIVE) is True
-    assert served(Student.Status.LEFT) is False
+    leave(Student.objects.get(pk=created["id"]))
+    assert (
+        client.get(f"/api/students/{created['id']}/").json()["can_be_graded"] is False
+    )
 
 
 def test_the_next_rank_is_served_on_the_list_the_record_and_a_fresh_save() -> None:
@@ -548,7 +545,7 @@ def test_students_filter_by_several_statuses_a_rank_and_a_search_term() -> None:
         **student_kwargs(wksa_id="123-4-524", first_name="Mina")
     )
     Student.objects.create(**student_kwargs(wksa_id="123-4-525", status="INACTIVE"))
-    Student.objects.create(**student_kwargs(wksa_id="123-4-526", status="LEFT"))
+    leave(Student.objects.create(**student_kwargs(wksa_id="123-4-526")))
     Student.objects.create(**student_kwargs(wksa_id="123-4-527", current_rank=yellow))
     client = auth_client("roster-filters@example.com")
 
@@ -562,6 +559,28 @@ def test_students_filter_by_several_statuses_a_rank_and_a_search_term() -> None:
     assert sorted(roster_names(client, f"current_rank={yellow.pk}")) == ["123-4-527"]
     assert roster_names(client, "current_rank=abc") == []
     assert roster_names(client, "search=mina") == [kept.wksa_id]
+
+
+def test_students_who_have_left_are_listed_only_when_asked_for() -> None:
+    # Left is the archive: out of the list and its search, nothing erased.
+    Student.objects.create(**student_kwargs(wksa_id="123-4-528"))
+    Student.objects.create(**student_kwargs(wksa_id="123-4-529", status="INACTIVE"))
+    gone = leave(
+        Student.objects.create(
+            **student_kwargs(wksa_id="123-4-532", source_import=7),
+        ),
+    )
+    client = auth_client("left-archive@example.com")
+
+    assert sorted(roster_names(client, "")) == ["123-4-528", "123-4-529"]
+    assert roster_names(client, "search=123-4-532") == []
+    # An empty filter is no filter, so it asks for nothing.
+    assert len(roster_names(client, "status=&source_import=")) == 2
+    assert roster_names(client, "status=LEFT") == ["123-4-532"]
+    # An import's results show everyone it added.
+    assert roster_names(client, "source_import=7") == ["123-4-532"]
+    # Their page still opens.
+    assert client.get(f"/api/students/{gone.pk}/").status_code == 200
 
 
 def test_students_filter_by_age_band_agrees_with_the_age_band_they_are_served() -> None:
@@ -757,7 +776,7 @@ def test_eligible_for_session_leaves_out_left_and_already_registered_students() 
     other_session = grading_session(title="Another", status="OPEN")
     Student.objects.create(**student_kwargs(wksa_id="123-4-532"))
     Student.objects.create(**student_kwargs(wksa_id="123-4-533", status="INACTIVE"))
-    Student.objects.create(**student_kwargs(wksa_id="123-4-534", status="LEFT"))
+    leave(Student.objects.create(**student_kwargs(wksa_id="123-4-534")))
     registered = Student.objects.create(**student_kwargs(wksa_id="123-4-535"))
     elsewhere = Student.objects.create(**student_kwargs(wksa_id="123-4-536"))
     withdrew = Student.objects.create(**student_kwargs(wksa_id="123-4-537"))

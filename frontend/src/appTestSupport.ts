@@ -34,15 +34,11 @@ export const CHOICES: Choices = {
     },
     { value: "LEFT", label: "Left", description: "Has left. Cannot be registered for gradings; all history is kept." },
   ],
-  candidate_statuses: [
-    { value: "REGISTERED", label: "Registered" },
-    { value: "WITHDRAWN", label: "Withdrawn" },
-    { value: "COMPLETED", label: "Completed" },
-  ],
-  assessment_statuses: [
+  candidate_progress: [
     { value: "NOT_STARTED", label: "Not started" },
     { value: "IN_PROGRESS", label: "In progress" },
     { value: "COMPLETED", label: "Completed" },
+    { value: "WITHDRAWN", label: "Withdrawn" },
   ],
   item_results: [
     { value: "NOT_ASSESSED", label: "Not assessed" },
@@ -82,29 +78,33 @@ export const CHOICES: Choices = {
     { value: "EXCLUDED", label: "Left out" },
   ],
   roles: [
-    { value: "instructor", label: "Instructor" },
-    { value: "administrator", label: "Administrator" },
+    { value: "instructor", label: "Instructor", rank_required: true },
+    { value: "administrator", label: "Administrator", rank_required: false },
   ],
   authorities: [
     {
       value: "can_make_final_grading_decision",
       label: "Make final grading decisions",
       description: "Allow this user to make final decisions on student gradings.",
+      grantable_to: ["instructor"],
     },
     {
       value: "can_promote_student",
       label: "Promote students",
       description: "Allow this user to promote students to the next rank.",
+      grantable_to: ["instructor", "administrator"],
     },
     {
       value: "can_override_locked_session",
       label: "Override locked sessions",
-      description: "Allow this user to make authorised corrections after locking.",
+      description: "Allow this user to withdraw candidates from, or cancel, a locked session.",
+      grantable_to: ["instructor", "administrator"],
     },
     {
       value: "can_view_grading_audit_log",
       label: "View grading audit log",
       description: "Allow this user to see grading, syllabus and assessment audit events (not user management).",
+      grantable_to: ["instructor", "administrator"],
     },
   ],
   staff_ranks: [
@@ -347,8 +347,8 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
 }
 
 export const ABOUT = {
-  version: "0.3.0",
-  release: "0.3.0",
+  version: "0.4.1",
+  release: "0.4.1",
   commit: "5198f1b",
   built_at: "2026-10-21T09:30:00Z",
   time_zone: "Europe/London",

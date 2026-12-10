@@ -127,7 +127,8 @@ def test_a_paper_form_has_only_a_small_foot_and_still_says_demo() -> None:
 
     [text] = pages(pdf.build(form, made_at=MADE))
 
-    assert "Spring grading\nPrinted 25 Oct 2026" in text
+    # One line: the heading at the start, the day at the end (pypdf reads one line).
+    assert "Spring grading Printed 25 Oct 2026" in text
     assert "Grading sheet" not in text
     assert "Page" not in text and "Made" not in text
     assert text.count(pdf.DEMO_BAND) == 2

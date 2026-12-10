@@ -13,24 +13,27 @@ from collections import Counter
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db.models import Prefetch
 from django.utils import timezone
 from reportlab.lib.units import mm
 from reportlab.platypus import Flowable, Paragraph, Table, TableStyle
 
 from accounts.models import User
+from accounts.permissions import VIEW_PROMOTION_PERMISSION
 from audit.models import AuditAction
 from gradings.exports import pdf
 from gradings.exports.making import Exported, audit_export, made_by, snapshot
 from gradings.models import (
+    CandidateAssessment,
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
     candidate_order,
 )
+from gradings.read_models import grading_readiness, stripe_name, with_overall_counts
 from ranks.models import Rank
 
 KIND = "Grading summary"
-PROMOTION_PERMISSION = "gradings.view_promotion"
 SUMMARY_STATUSES = frozenset(
     {GradingSession.Status.LOCKED, GradingSession.Status.COMPLETED},
 )
@@ -52,7 +55,19 @@ def export_summary(session: GradingSession, actor: User) -> Exported:
         candidates = list(
             GradingCandidate.objects.filter(session=current)
             .select_related(
-                "student", "from_rank", "testing_for_rank", "outcome", "promotion"
+                "session",
+                "student",
+                "from_rank",
+                "testing_for_rank",
+                "outcome",
+                "promotion",
+            )
+            # Counted in the database: a stripe's percentage needs only them.
+            .prefetch_related(
+                Prefetch(
+                    "assessment",
+                    queryset=with_overall_counts(CandidateAssessment.objects.all()),
+                )
             )
             .order_by(*candidate_order())
         )
@@ -69,7 +84,7 @@ def export_summary(session: GradingSession, actor: User) -> Exported:
                         current,
                         candidates,
                         final=final,
-                        shows_promotion=actor.has_perm(PROMOTION_PERMISSION),
+                        shows_promotion=actor.has_perm(VIEW_PROMOTION_PERMISSION),
                     ),
                 ),
             ],
@@ -102,9 +117,8 @@ def _story(
     final: bool,
     shows_promotion: bool,
 ) -> list[Flowable]:
-    withdrawn = GradingCandidate.Status.WITHDRAWN
-    graded = [c for c in candidates if c.status != withdrawn]
-    not_graded = [c for c in candidates if c.status == withdrawn]
+    graded = [c for c in candidates if not c.is_withdrawn]
+    not_graded = [c for c in candidates if c.is_withdrawn]
     awaiting = sum(1 for c in graded if _final(c) is None)
     if final:
         state = "Completed"
@@ -161,7 +175,11 @@ def _promoted(candidate: GradingCandidate) -> str:
     if final is None:
         return "—"
     if final == CandidateOutcome.Outcome.PASS:
-        return "Not promoted yet"
+        if not candidate.is_stripe_grading:
+            return "Not promoted yet"
+        readiness = grading_readiness(candidate)
+        stripe = stripe_name(candidate)
+        return stripe if readiness is None else f"{stripe} · {readiness}%"
     return "Not promoted"
 
 
@@ -227,16 +245,23 @@ def _passes(
 ) -> list[Flowable]:
     """How many passed to each rank, lowest first, every rank on its own;
     then the decisions that are not passes, so the counts add up."""
+    passes = [c for c in graded if _final(c) == CandidateOutcome.Outcome.PASS]
+    # A DBN pass promoted before stripes existed stays counted as its rank.
+    stripes = [
+        c
+        for c in passes
+        if c.is_stripe_grading and getattr(c, "promotion", None) is None
+    ]
     passed: Counter[Rank] = Counter(
-        candidate.testing_for_rank
-        for candidate in graded
-        if _final(candidate) == CandidateOutcome.Outcome.PASS
+        c.testing_for_rank for c in passes if c not in stripes
     )
     lines: list[Flowable] = [
         pdf.paragraph(f"{rank.name}: {count}", pdf.SMALL)
         for rank, count in sorted(passed.items(), key=lambda pair: pair[0].order)
     ]
-    lines.append(pdf.bold(f"Total: {sum(passed.values())}", pdf.SMALL))
+    if stripes:
+        lines.append(pdf.paragraph(f"A stripe at DBN: {len(stripes)}", pdf.SMALL))
+    lines.append(pdf.bold(f"Total: {len(passes)}", pdf.SMALL))
     finals = Counter(_final(candidate) for candidate in graded)
     others = [
         f"{label} {finals[value]}"

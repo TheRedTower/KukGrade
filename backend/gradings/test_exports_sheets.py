@@ -121,8 +121,10 @@ def test_a_sheet_never_holds_a_date_of_birth() -> None:
 
     printed = pdf_text(print_sheets(session, [built.pk]).content)
 
-    assert pdf.day(built.student.date_of_birth) not in printed
-    assert built.student.date_of_birth.isoformat() not in printed
+    born = built.student.date_of_birth
+    assert born is not None
+    assert pdf.day(born) not in printed
+    assert born.isoformat() not in printed
 
 
 @override_settings(DEMO_MODE=True)

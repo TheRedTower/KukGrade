@@ -18,7 +18,7 @@ flowchart LR
 <!-- prettier-ignore -->
 | Layer | Technology |
 | --- | --- |
-| Backend | Python 3.14, Django 5.2 (LTS), Django REST Framework, drf-spectacular, ReportLab (the PDFs) |
+| Backend | Python 3.14, Django 5.2 (LTS), Django REST Framework, drf-spectacular, ReportLab (the PDFs), django-pgtrigger (the kept records' database triggers) |
 | Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, openapi-fetch, plain CSS on design tokens, one shipped typeface (Pretendard) |
 | Database | PostgreSQL 17 |
 | Testing | pytest (pypdf to read the PDFs), Vitest and React Testing Library; Playwright for the width check (dev only) |
@@ -55,8 +55,11 @@ Dockerfile  The production image
 
 **The backend is the authority.** Permission checks, grading rules and syllabus
 rules live in the backend and are exposed through the API. The frontend reflects
-what the server says is allowed (for example, a candidate carries `can_be_moved`),
-and never hard-codes a rule.
+what the server says is allowed (for example, a candidate carries `can_be_moved`, and an
+assessment `marks_open`), and never hard-codes or re-derives a rule. Which syllabus a
+grading covers has one resolver, `syllabus.services.effective_syllabus_requirements`: the
+cumulative requirements through the testing rank for the candidate's age band, used by the
+syllabus screen, assessment generation and the PDF sheets.
 
 **Services own every state change.** Each app has a `services.py` that validates a
 change, writes it in a transaction, and records its audit event in that same
@@ -79,7 +82,12 @@ refuses an invalid status; a registration is always the same student's, and a fi
 never changes.
 
 **Permissions fail closed.** Every API viewset declares a `permission_map` per action;
-an action that is not declared is denied. The two gates applied to every request (a required password
+an action that is not declared is denied. Checking that map is the project's default
+permission class, so a new viewset cannot skip it. A view that is not a viewset has no
+actions to map, so it is refused to everyone until it names its own permission classes,
+as sign-in, the health check and the About pages do. A Master action lists its authority in the same entry
+(`finalise` needs `can_make_final_grading_decision`), so each action's whole rule is in one
+place and the permission tests see all of it. The two gates applied to every request (a required password
 change, and the demo's closed changes) are decided on the resolved view's name, never
 its path (`kukgrade/middleware.py`). Django permissions are the authority; the
 `role` field is only a label that decides group membership.
@@ -88,7 +96,27 @@ its path (`kukgrade/middleware.py`). Django permissions are the authority; the
 into immutable per-candidate rows, so editing the syllabus later cannot change a past
 grading. Promotions, finalised outcomes, item comments, mark changes and audit events
 are immutable, by one guard (`kukgrade/kept.py`); imported records are voided, never
-deleted.
+deleted. The database holds the same line with triggers (django-pgtrigger), so raw SQL,
+`psql` or a later migration is refused too. It also keeps what a final decision rests on:
+an assessment item's copy of the syllabus never changes, and once a candidate's final
+decision is recorded their registration, assessment, every mark and its comments and
+changes are refused a change, a delete or an addition (`gradings.models.kept_once_decided`);
+only an item's link back to the live syllabus may clear, when that syllabus goes. A finished import (imported, cancelled or
+expired) stays as it ended. Emptying a table with `TRUNCATE` is left to its owner: it is
+how Django resets a test database. The few services that change a kept row on
+purpose (removing a proposal with its assessment, the demo's reset) go through
+`kept.bypass_update` or `kept.bypass_delete` with their reason, and a test keeps the list
+of modules allowed to.
+
+**Marks are logged, never rewritten.** An item is Met or Not met; a category's result is
+worked out from its items and never stored. Free text on an item is an append-only log of
+comments (`AssessmentItemComment`), each keeping its author and time, holding shortfalls and
+positive observations alike; the assessment's overall observation is
+`CandidateAssessment.notes`, and there is no separate praise field. Every change to a mark
+after the first carries a written reason in an append-only log
+(`AssessmentItemResultChange`); there is no reopen. After the session locks only the
+authorised Master may change a mark, always with a reason, or add a comment, until that
+candidate's final decision; those entries carry `after_lock`.
 
 **One lock protocol.** Concurrent grading writes lock the grading session first, then
 any students in ascending id order, and validate only against rows re-read under those
@@ -152,8 +180,8 @@ site is not mounted on the network app. See [installation.md](installation.md).
 
 ## Decisions worth knowing
 
-- **Why one worker?** Sign-in throttling uses process-local memory. Scaling out needs a
-  shared cache first.
+- **Why one worker?** The rate limits (sign-in, password change, setup, PDF exports and
+  import uploads) count in process-local memory. Scaling out needs a shared cache first.
 - **Why no SQLite?** A SQLite fallback once existed and could not actually run this
   application, so it was removed rather than half-supported.
 - **Why no syllabus versioning?** Copying requirement text into each assessment already

@@ -18,7 +18,7 @@ from django.conf import settings
 from django.db import models
 
 from accounts.permissions import USER_ADMINISTRATION_PERMISSION
-from kukgrade.kept import KeptModel, KeptQuerySet
+from kukgrade.kept import KeptModel, KeptQuerySet, kept_triggers
 from kukgrade.modelchecks import clean_without_database_checks
 
 if TYPE_CHECKING:
@@ -96,8 +96,6 @@ class AuditAction(models.TextChoices):
         "Historical records moved to another person",
     )
 
-    AUDIT_REDACTED = "AUDIT_REDACTED", "Personal details erased from the audit log"
-
 
 class AuditEntity(models.TextChoices):
     """What an event is about: the model name `record()` stores."""
@@ -113,7 +111,6 @@ class AuditEntity(models.TextChoices):
     IMPORT_BATCH = "ImportBatch", "Import"
     LEGACY_GRADING_RECORD = "LegacyGradingRecord", "Historical grading record"
     LEGACY_PERSON = "LegacyPerson", "Historical person"
-    AUDIT_LOG = "AuditLog", "Audit log"
 
 
 # Logistics - who runs the roster - is an administrator concern, the same
@@ -161,8 +158,8 @@ class AuditEvent(KeptModel):
     actor_name = models.CharField(max_length=301, blank=True)
     # Their rank then, or "administrator" (accounts.people).
     actor_title = models.CharField(max_length=100, blank=True, editable=False)
-    action = models.CharField(max_length=64, choices=AuditAction.choices)
-    entity_type = models.CharField(max_length=64, choices=AuditEntity.choices)
+    action = models.CharField(max_length=64, choices=AuditAction)
+    entity_type = models.CharField(max_length=64, choices=AuditEntity)
     entity_id = models.CharField(max_length=64)
     occurred_at = models.DateTimeField(auto_now_add=True)
     summary = models.TextField()
@@ -178,6 +175,10 @@ class AuditEvent(KeptModel):
 
     class Meta:
         ordering = ["-occurred_at", "-pk"]
+        # Append-only in the database too: no row is changed or removed but
+        # through kukgrade.kept's bypass, from the modules kukgrade/test_kept.py
+        # allows (the demo's own club).
+        triggers = kept_triggers()
         indexes = [
             models.Index(
                 fields=["entity_type", "entity_id", "-occurred_at"],

@@ -11,11 +11,12 @@ from django.utils import timezone
 from accounts.models import User
 from accounts.people import title_of
 from accounts.permissions import (
+    AUTHORITY_REFUSALS,
     FINAL_GRADING_DECISION_PERMISSION,
     PROMOTE_STUDENT_PERMISSION,
 )
 from audit.models import AuditAction
-from audit.recording import grading_context, record, student_label
+from audit.recording import changes, grading_context, record, student_label
 from gradings.locking import (
     lock_assessment,
     lock_candidate,
@@ -26,6 +27,10 @@ from gradings.locking import (
     require_pinned,
 )
 from gradings.models import (
+    CONDITIONS_BLANK_MESSAGE,
+    CONDITIONS_REQUIRED_MESSAGE,
+    PROMOTION_SAME_RANK_MESSAGE,
+    STRIPE_NOT_PROMOTED_MESSAGE,
     CandidateAssessment,
     CandidateOutcome,
     GradingCandidate,
@@ -76,7 +81,7 @@ def validate_candidate_outcome_creation(candidate: GradingCandidate) -> None:
         raise ValidationError(
             {"session": ["Candidate outcomes can only be created in locked sessions."]},
         )
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": ["Cannot create an outcome for a withdrawn candidate."]},
         )
@@ -181,12 +186,14 @@ def _record_proposal(
         ),
         actor=actor,
         metadata={
-            "before": before,
-            "after": {
-                "proposed_outcome": outcome.proposed_outcome,
-                "proposal_notes": outcome.proposal_notes,
-                "proposed_by": str(actor.pk),
-            },
+            **changes(
+                before,
+                {
+                    "proposed_outcome": outcome.proposed_outcome,
+                    "proposal_notes": outcome.proposal_notes,
+                    "proposed_by": str(actor.pk),
+                },
+            ),
             **grading_context(outcome.candidate),
         },
     )
@@ -243,14 +250,14 @@ def propose_candidate_outcome(
 def validate_final_decision_actor(actor: User) -> None:
     if not actor.has_perm(FINAL_GRADING_DECISION_PERMISSION):
         raise ValidationError(
-            {"actor": ["Final grading decision authority is required."]},
+            {"actor": [AUTHORITY_REFUSALS[FINAL_GRADING_DECISION_PERMISSION]]},
         )
 
 
 def validate_promotion_actor(actor: User) -> None:
     if not actor.has_perm(PROMOTE_STUDENT_PERMISSION):
         raise ValidationError(
-            {"actor": ["Student promotion authority is required."]},
+            {"actor": [AUTHORITY_REFUSALS[PROMOTE_STUDENT_PERMISSION]]},
         )
 
 
@@ -296,20 +303,11 @@ def finalise_candidate_outcome(
     if final_outcome == CandidateOutcome.Outcome.CONDITIONAL:
         if not cleaned_conditions:
             raise ValidationError(
-                {
-                    "conditional_requirements": [
-                        "Conditional requirements are required for "
-                        "conditional outcomes.",
-                    ],
-                },
+                {"conditional_requirements": [CONDITIONS_REQUIRED_MESSAGE]},
             )
     elif cleaned_conditions:
         raise ValidationError(
-            {
-                "conditional_requirements": [
-                    "Conditional requirements must be blank for pass or fail outcomes.",
-                ],
-            },
+            {"conditional_requirements": [CONDITIONS_BLANK_MESSAGE]},
         )
 
     # Recorded, so nobody's staged copy of this decision is wanted any more.
@@ -340,7 +338,6 @@ def finalise_candidate_outcome(
             "proposed_outcome": locked_outcome.proposed_outcome,
             "final_outcome": final_outcome,
             "overrode_proposal": locked_outcome.proposed_outcome != final_outcome,
-            "conditional_requirements": cleaned_conditions,
             **grading_context(locked_outcome.candidate),
         },
     )
@@ -477,7 +474,9 @@ def validate_promotion_eligibility(
         )
     if outcome.final_outcome != CandidateOutcome.Outcome.PASS:
         raise ValidationError({"final_outcome": ["Only a pass can be promoted."]})
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_stripe_grading:
+        raise ValidationError({"candidate": [STRIPE_NOT_PROMOTED_MESSAGE]})
+    if candidate.is_withdrawn:
         raise ValidationError(
             {"candidate": ["Withdrawn candidates cannot be promoted."]},
         )
@@ -498,7 +497,7 @@ def validate_promotion_eligibility(
     to_rank = candidate.testing_for_rank
     if from_rank == to_rank:
         raise ValidationError(
-            {"to_rank": ["Promotion target rank must differ from source rank."]},
+            {"to_rank": [PROMOTION_SAME_RANK_MESSAGE]},
         )
     if facts is not None:
         next_rank_id = facts.next_rank_ids.get(from_rank.pk)
@@ -538,7 +537,12 @@ def validate_promotion_eligibility(
 def promotion_eligibility_for_session(session_id: int) -> list[dict[str, object]]:
     """Use command-time policy for the ledger, with bounded query count."""
     candidates = GradingCandidate.objects.filter(session_id=session_id).select_related(
-        "session", "student__current_rank", "testing_for_rank", "assessment", "outcome"
+        "session",
+        "student__current_rank",
+        "from_rank",
+        "testing_for_rank",
+        "assessment",
+        "outcome",
     )
     promoted = list(
         Promotion.objects.filter(grading_candidate__session_id=session_id).values_list(

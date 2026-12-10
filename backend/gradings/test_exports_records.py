@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -31,6 +32,7 @@ from gradings.testing import (
     assessment,
     candidate,
     client_for,
+    complete_assessment,
     finalised_outcome,
     grading_session,
     master,
@@ -191,6 +193,50 @@ def test_a_final_record_names_the_decision_the_master_and_the_promotion() -> Non
     assert "· Final record" in printed
 
 
+def met_share(built: GradingCandidate) -> int:
+    items = CandidateAssessmentItem.objects.filter(assessment__candidate=built)
+    met = items.filter(result=CandidateAssessmentItem.Result.MET).count()
+    return met * 100 // items.count()
+
+
+def test_a_dbn_record_names_the_stripe_it_made_and_its_readiness() -> None:
+    first = grading_session(
+        status=GradingSession.Status.OPEN, grading_date=date(2026, 3, 1)
+    )
+    earlier = sealed(first, held="DAHN_BO", testing_for="JKN")
+    lock(first)
+    finalised_outcome(earlier)
+    transition_grading_session(first, GradingSession.Status.COMPLETED)
+    session = grading_session(
+        status=GradingSession.Status.OPEN, grading_date=date(2026, 6, 1)
+    )
+    built = candidate(
+        session=session, student=earlier.student, testing_for_rank=rank("JKN")
+    )
+    complete_assessment(assessment(candidate=built))
+    items = CandidateAssessmentItem.objects.filter(assessment__candidate=built)
+    half = list(items.order_by("position").values_list("pk", flat=True))[::2]
+    items.filter(pk__in=half).update(result=CandidateAssessmentItem.Result.NOT_MET)
+    lock(session)
+    finalised_outcome(built)
+    built.refresh_from_db()
+
+    printed = pdf_text(download(session, [built.pk]).content)
+
+    assert "Stripe 2, not a promotion" in printed
+    assert (
+        f"{met_share(built)}% of the syllabus through JKN met · below the 75% a "
+        "national testing needs"
+    ) in printed
+
+
+def test_a_record_below_dbn_says_nothing_of_readiness() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    built = sealed(session)
+
+    assert "Readiness" not in pdf_text(download(session, [built.pk]).content)
+
+
 def test_corrections_after_the_lock_are_listed_on_their_own() -> None:
     session = grading_session(status=GradingSession.Status.OPEN)
     built = sealed(session)
@@ -293,6 +339,7 @@ def test_a_record_never_holds_a_date_of_birth_or_an_email_address() -> None:
     session = grading_session(status=GradingSession.Status.OPEN)
     built = sealed(session)
     born = built.student.date_of_birth
+    assert born is not None
 
     printed = pdf_text(download(session, [built.pk]).content)
 

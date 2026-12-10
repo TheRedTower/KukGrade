@@ -25,6 +25,6 @@ backend/**/testing.py
 backend/kukgrade/settings_test.py
 **/.DS_Store
 deploy/
-/audit/
+/work/
 .playwright-cli/
 .vscode/

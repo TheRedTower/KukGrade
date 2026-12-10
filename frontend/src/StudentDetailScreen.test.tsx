@@ -14,6 +14,7 @@ const mockGetStudent = vi.fn();
 const mockGetStudentRankHistory = vi.fn();
 const mockGetStudentGradingHistory = vi.fn();
 const mockDeleteStudent = vi.fn();
+const mockUpdateStudent = vi.fn();
 
 vi.mock("./auth", () => ({
   useAuth: () => ({ user: currentUser, status: "authenticated" }),
@@ -28,6 +29,7 @@ vi.mock("./api", async () => {
     getStudentRankHistory: (...args: unknown[]) => mockGetStudentRankHistory(...args),
     getStudentGradingHistory: (...args: unknown[]) => mockGetStudentGradingHistory(...args),
     deleteStudent: (...args: unknown[]) => mockDeleteStudent(...args),
+    updateStudent: (...args: unknown[]) => mockUpdateStudent(...args),
   };
 });
 
@@ -39,18 +41,22 @@ const student = {
   extra_information: [],
   first_name: "Alex",
   last_name: "Kim",
+  full_name: "Alex Kim",
   date_of_birth: "2015-03-20",
   current_rank: 2,
   current_rank_name: "Yellow Stripe",
   status: "ACTIVE",
   status_display: "Active",
+  status_changed_at: "2025-01-01T00:00:00Z",
   can_be_graded: true,
   next_rank: null,
   next_rank_name: null,
+  stripes: null,
+  stripes_label: null,
+  readiness_percent: null,
+  short_of_readiness: false,
   can_be_deleted: false,
-  deletion_blocked_by: null,
   age_band_display: "9-12",
-  deleted_at: null,
   created_at: "2025-01-01T00:00:00Z",
 } satisfies StudentDetail;
 
@@ -145,7 +151,7 @@ describe("StudentDetailScreen delete action", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Delete student",
     });
-    expect(dialog).toHaveTextContent("past gradings, marks and decisions stay as recorded");
+    expect(dialog).toHaveTextContent("never given to anyone else");
 
     await user.click(within(dialog).getByRole("button", { name: "Delete student" }));
 
@@ -153,26 +159,12 @@ describe("StudentDetailScreen delete action", () => {
     await waitFor(() => expect(screen.getByText("Students list")).toBeInTheDocument());
   });
 
-  it("says why a student cannot be deleted yet and offers no delete", async () => {
-    signInAsAdministrator();
-    mockGetStudent.mockResolvedValue({
-      ...student,
-      deletion_blocked_by:
-        "This student is in the grading 'Spring grading', which has not reached its final decision for them yet.",
-    });
-
-    renderScreen();
-
-    expect(await screen.findByTestId("student-delete-blocked")).toHaveTextContent("'Spring grading'");
-    expect(screen.queryByRole("button", { name: "Delete student" })).not.toBeInTheDocument();
-  });
-
   it("shows the server's reason when a delete is refused after the page loaded", async () => {
     signInAsAdministrator();
     mockGetStudent.mockResolvedValue({ ...student, can_be_deleted: true });
     mockDeleteStudent.mockRejectedValue(
       new ApiError(
-        "This student is in the grading 'Spring grading', which has not reached its final decision for them yet.",
+        "This student has grading history, so their record is kept. Once they have been Inactive for 5 years they become Left.",
         400,
       ),
     );
@@ -183,43 +175,56 @@ describe("StudentDetailScreen delete action", () => {
     const dialog = await screen.findByRole("dialog", { name: "Delete student" });
     await user.click(within(dialog).getByRole("button", { name: "Delete student" }));
 
-    expect(await within(dialog).findByText(/'Spring grading'/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/grading history/)).toBeInTheDocument();
   });
 
-  it("shows a deleted student's record as kept and closed to changes", async () => {
+  it("shows a student who has left as they were, closed until reinstated", async () => {
     signInAsAdministrator();
     mockGetStudent.mockResolvedValue({
       ...student,
-      deleted_at: "2026-11-07T10:00:00Z",
+      status: "LEFT",
+      status_display: "Left",
+      status_changed_at: "2026-11-07T10:00:00Z",
+      can_be_graded: false,
     });
 
     renderScreen();
 
-    expect(await screen.findByText("Deleted on 7 November 2026")).toBeInTheDocument();
-    expect(screen.getByText(/still show who\s+they were/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: student.full_name })).toBeInTheDocument();
+    expect(screen.getByText("Left on 7 November 2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit student" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change status" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete student" })).not.toBeInTheDocument();
+    expect(screen.getByText("Cannot be registered")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reinstate student" })).toBeInTheDocument();
   });
 
-  it("does not offer a deleted student for registration, whatever their status", async () => {
+  it("reinstates a student who has left once confirmed", async () => {
     signInAsAdministrator();
-    // A deleted student keeps the status they had; the server says they
-    // cannot be graded, and the page follows it.
-    mockGetStudent.mockResolvedValue({
-      ...student,
-      status: "ACTIVE",
-      can_be_graded: false,
-      next_rank: null,
-      next_rank_name: null,
-      deleted_at: "2026-11-07T10:00:00Z",
-    });
+    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
+    mockUpdateStudent.mockResolvedValue(student);
+    const user = userEvent.setup();
 
     renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reinstate student" });
+    expect(mockUpdateStudent).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
 
-    expect(await screen.findByText("Deleted on 7 November 2026")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Grading readiness" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Can be registered")).not.toBeInTheDocument();
+    await waitFor(() => expect(mockUpdateStudent).toHaveBeenCalledWith(42, { status: "ACTIVE" }));
+  });
+
+  it("shows why a reinstatement was refused", async () => {
+    signInAsAdministrator();
+    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
+    mockUpdateStudent.mockRejectedValue(new ApiError("Refused for a reason.", 400));
+    const user = userEvent.setup();
+
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reinstate student" });
+    await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
+
+    expect(await within(dialog).findByText("Refused for a reason.")).toBeInTheDocument();
   });
 });
 
@@ -237,6 +242,10 @@ describe("StudentDetailScreen grading readiness", () => {
       can_be_graded: true,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
     });
 
     renderScreen();
@@ -253,6 +262,10 @@ describe("StudentDetailScreen grading readiness", () => {
       can_be_graded: false,
       next_rank: null,
       next_rank_name: null,
+      stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
     });
 
     renderScreen();
@@ -321,6 +334,8 @@ describe("StudentDetailScreen grading history", () => {
           age_band_display: "9-12",
           session_id: 3,
           candidate_id: 11,
+          syllabus_met_percent: null,
+          short_of_readiness: false,
         },
       ],
     } satisfies StudentGradingHistory);
@@ -333,5 +348,50 @@ describe("StudentDetailScreen grading history", () => {
       "href",
       "/gradings/3/assessments/11/review",
     );
+  });
+
+  it("shows a DBN's stripes and how much of the syllabus each grading met", async () => {
+    mockGetStudent.mockReset().mockResolvedValue({
+      ...student,
+      current_rank_name: "DBN",
+      stripes: 3,
+      stripes_label: "3 stripes",
+      readiness_percent: 68,
+      short_of_readiness: true,
+    });
+    mockGetStudentRankHistory.mockReset().mockResolvedValue(rankHistory);
+    mockGetStudentGradingHistory.mockReset().mockResolvedValue({
+      items: [
+        {
+          source: "KUKGRADE",
+          record_id: 8,
+          date: "2027-06-20",
+          cycle_year: 2027,
+          cycle_month: 6,
+          date_precision: "DAY",
+          testing_for_rank_name: "JKN",
+          source_testing_for_rank_text: "",
+          outcome: "PASS",
+          attendance_status: "ATTENDED",
+          result_display: "Pass",
+          comments: "",
+          note: "",
+          conditional_requirements: "",
+          from_rank_name: "DBN",
+          age_band: "AGE_13_TO_17",
+          age_band_display: "13-17",
+          session_id: 4,
+          candidate_id: 12,
+          syllabus_met_percent: 68,
+          short_of_readiness: true,
+        },
+      ],
+    } satisfies StudentGradingHistory);
+
+    renderScreen();
+
+    expect(await screen.findByText(/3 stripes/)).toBeVisible();
+    expect(screen.getByText("68% ready · below what a national testing needs")).toHaveClass("meta--warning");
+    expect(screen.getByText(/68% of the syllabus to JKN · below what a national testing needs/)).toBeVisible();
   });
 });

@@ -17,8 +17,8 @@ cp .env.example .env
 
 > The compose file's `image:` line is `latest`, the newest stable release. To stay on one
 > release until you choose to update, name its tag instead, for example
-> `ghcr.io/theredtower/kukgrade:0.3.0` ([Releases](https://github.com/TheRedTower/KukGrade/releases)
-> lists them). A release candidate (`0.3.0-rc.N`) is a build to try, never `latest`.
+> `ghcr.io/theredtower/kukgrade:0.4.1` ([Releases](https://github.com/TheRedTower/KukGrade/releases)
+> lists them). A release candidate (`0.4.1-rc.N`) is a build to try, never `latest`.
 
 Then start it:
 
@@ -133,7 +133,7 @@ Everything is under `deploy/data/`, mounted into the container at
 | --- | --- | --- |
 | `postgres/` | The database | Everything. Restore from a backup. |
 | `secret_key` | The key sessions are signed with (made on first start) | Everyone is signed out. |
-| `import_uploads/` | Spreadsheets waiting to be imported (an abandoned one is cleared once it is 24 hours old: every upload clears the stale ones, and so does each start of the container; see [Maintenance](#maintenance)) | An unfinished import restarts. |
+| `import_uploads/` | Spreadsheets waiting to be imported (an abandoned one is cleared once it is 24 hours old: the container clears the stale ones every hour, and every upload does too; see [Maintenance](#maintenance)) | An unfinished import restarts. |
 | `tls/` | The self-signed certificate | The app makes a new one. |
 | `caddy/` | Caddy's certificates (Caddy file only) | Caddy asks for new ones. |
 
@@ -184,7 +184,7 @@ docker compose up -d
 (add `-f compose.caddy.yml` or your own file to both). Database migrations run
 automatically when the container starts. `latest` follows the newest stable release (never a
 release candidate); to stay on one version, or to go back to an earlier one, name its tag instead of
-`latest` in the compose file (`ghcr.io/theredtower/kukgrade:0.3.0`). If that
+`latest` in the compose file (`ghcr.io/theredtower/kukgrade:0.4.1`). If that
 version's schema is incompatible with migrations already applied, restore the backup
 you took first. Releases are listed under
 [Releases](https://github.com/TheRedTower/KukGrade/releases).
@@ -217,20 +217,20 @@ existing Traefik and PostgreSQL Docker networks; its variables are listed in the
 
 ## Maintenance
 
-Abandoned import uploads contain personal data, so they are not left to a scheduler: each
-upload clears the ones older than 24 hours, and the container sweeps them (and stored files
-nothing names) every time it starts. A server that is never restarted and has no uploads can
-still hold one, so for a firm limit, run this daily from a scheduler:
+Abandoned import uploads contain personal data, so they are not left to a scheduler: when
+it starts and every hour after, the container clears uploads older than 24 hours (and stored
+files nothing names, and stored rows from imports finished over 30 days ago), and sets Left
+every student inactive for five years. Each upload clears stale uploads too. To run the same
+sweep by hand:
 
 ```sh
-docker compose exec -T kukgrade python manage.py expire_stale_import_batches --hours 24
+docker compose exec -T kukgrade python manage.py sweep
 ```
 
-It also removes stored rows from imports finished over 30 days ago.
-
-The container runs one application worker on purpose. The sign-in throttle is
-held in that process's memory, so running several workers or replicas needs a
-shared cache first.
+The container runs one application worker on purpose. The rate limits (sign-in and
+setup by address; password change, PDF exports, 20 a minute, and import uploads,
+10 a minute, by user) are counted in that process's memory, so running several
+workers or replicas needs a shared cache first.
 
 ## The Django admin site
 
@@ -248,7 +248,9 @@ runs them on loopback only; stop the stack first and read the comments in
 [`backend/kukgrade/settings_admin.py`](../backend/kukgrade/settings_admin.py).
 Grading, student, rank and syllabus screens there are view-only: nothing is added,
 changed or deleted from them, because every such change goes through KukGrade, which
-checks it and records it. Account recovery is the one thing the admin can still do.
+checks it and records it. The role groups (Instructor and Administrator) are view-only
+too: their permissions are set in code by every migration. Account recovery is the one
+thing the admin can still do.
 
 ## Troubleshooting
 

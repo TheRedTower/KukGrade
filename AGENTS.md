@@ -1,142 +1,58 @@
 # AGENTS.md - KukGrade
 
-## Project Context
+KukGrade is the grading app for Kuk Sool Won instructors, administrators and the authorised Master; students never use it. This file routes: the rules and facts live in the files it names.
 
-KukGrade is an internal martial-arts grading management application for Kuk Sool Won instructors, administrators, and the authorised Master. Students do not directly access the application.
+## Where things live
 
-The repository is past initial planning and now has a runnable Django/DRF
-backend, React/TypeScript frontend, local PostgreSQL configuration, and several
-implemented domain foundations. `backend/`, `frontend/`, and `docs/` are the
-accepted top-level boundaries. There is no `api/` or `web/` application
-directory, and no worker should be scaffolded until a real asynchronous
-workload is accepted.
+<!-- prettier-ignore -->
+| Path | What it holds |
+| --- | --- |
+| `backend/` | Django/DRF: one app per domain; `services.py` owns every change; `schema.yml` is the API contract |
+| `frontend/` | React/TypeScript; `src/api/schema.ts` is generated from `backend/schema.yml` |
+| `docs/` | [docs/README.md](docs/README.md) is the index: features, architecture, development, API, privacy, roadmap |
+| `deploy/`, `Dockerfile` | the production image and the compose files that run it |
+| `site/` | the project page (Astro) |
+| `work/` | the owner's private records (audits, specs, decisions, releases), a separate repo: present only on the owner's machine, entry `work/AGENTS.md` |
 
-Before implementation, read:
+## Route by task
 
-- `README.md`
-- `docs/README.md` - the index, which says what each document is for
-- `docs/features.md` - what exists, and who may do what
-- `docs/architecture.md` - how it is built and the rules the code follows
-- `docs/development.md` - running it, the checks, and the conventions
-- `docs/api.md` - the API conventions (`backend/schema.yml` is the contract)
-- `docs/roadmap.md` - what is still to come and what needs a decision
+Read the docs named, then use the skills (Claude Code skills; another agent follows the docs alone).
 
-Implemented stack: Django, Django REST Framework, ReportLab, React, TypeScript, Vite,
-openapi-fetch, PostgreSQL, pytest, Ruff, mypy, ESLint, Stylelint, Prettier,
-React Testing Library, Vitest, Playwright (the width check), GitHub Actions CI, local Docker Compose for PostgreSQL, and a single-container production
-image (`docs/installation.md`).
+<!-- prettier-ignore -->
+| Task | Read | Skills, in order |
+| --- | --- | --- |
+| New feature or behaviour change | [features](docs/features.md), [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) "Needs a decision first", [development](docs/development.md#design-questions) "Design questions" (the spec answers each) | `superpowers:brainstorming`, `superpowers:writing-plans`, then `superpowers:executing-plans` (or `superpowers:subagent-driven-development` for independent tasks) |
+| Unfamiliar area of the code | [architecture](docs/architecture.md) | the `feature-dev:code-explorer` agent |
+| Writing any code | [development](docs/development.md) (checks, conventions) | `superpowers:test-driven-development` |
+| Bug, failing test or flake | the failing test's area in [architecture](docs/architecture.md) | `superpowers:systematic-debugging` |
+| API request or response | [api](docs/api.md), `backend/schema.yml` | declare it in the backend, then `make types` |
+| Model or migration | [architecture](docs/architecture.md) "History is reproducible" | `superpowers:test-driven-development` |
+| Screen, style or wording | [architecture](docs/architecture.md) "Frontend", [development](docs/development.md) layout rules | `frontend-design:frontend-design`, `design:ux-copy`, `design:accessibility-review`; `run` to see it |
+| Before opening a PR | [CONTRIBUTING](CONTRIBUTING.md) | `superpowers:verification-before-completion`, `simplify`, then `code-review` rounds per the [review checklist](docs/development.md#review-checklist); Codex reviews the PR |
+| Change touching sign-in, permissions, uploads, imports, the audit log or personal data | [SECURITY](SECURITY.md), [privacy](docs/privacy.md) | add `claude-security:claude-security` (scan this branch's changes) before the PR |
+| Full audit, security review or code health check | `work/audits/CONTEXT.md` (owner's machine) | `ponytail:ponytail-audit`, `claude-security:claude-security` (whole codebase), `engineering:tech-debt`, `design-skills:accessibility-audit`; `claude-security:attack-surface-analysis` only when the owner asks |
+| Release | [development](docs/development.md) "Releasing", [installation](docs/installation.md) | `engineering:deploy-checklist` |
+| Docs | [docs/README.md](docs/README.md) | `engineering:documentation`, `design:ux-copy` |
+| This file, a `CONTEXT.md` or a skill | this file | `mattpocock-skills:writing-for-agents` |
 
-## Domain Rules
+`/steward` and `/ship` watch a PR to merge; only the owner starts them.
 
-- Supported roles are Instructor and Administrator. `manager` was removed in
-  2026-09 as unused. "Authorised Master" is not a role: it is the three
-  per-user permissions `can_make_final_grading_decision`,
-  `can_promote_student` and `can_override_locked_session`.
-- An authorised Master makes the final grading decision.
-- Grading outcomes are Pass, Fail, and Conditional.
-- Assessment data must support category-level results and item-level
-  met/not-met results. Category-level results are computed from item results,
-  never stored. Per-item free text is an append-only log of comments
-  (`AssessmentItemComment`), each keeping its author and time and never edited
-  or deleted; it records both shortfalls and positive observations.
-  `CandidateAssessment.notes` carries the overall observation for the
-  assessment. There is no separate praise or positive-observation field, and
-  none is planned. The old single `assessor_notes` column is gone.
-- Every change to a mark after the first needs a written reason and is kept in
-  an append-only log (`AssessmentItemResultChange`); there is no reopen. After
-  the session locks only the authorised Master may correct a mark or comment,
-  always with a reason, until that candidate's final decision is recorded; those
-  entries carry `after_lock`. The server names the capability (`marks_open`);
-  the frontend never re-derives it.
-- Historical grading records must remain reproducible. A session holding a
-  final decision is never deleted, by anyone; a finished session is archived
-  (hidden from lists, nothing erased) instead.
-- The applicable syllabus depends on rank, age band, and syllabus version.
-- Every grading assesses the cumulative syllabus: everything examinable
-  through the testing rank for the candidate's age band, not only that rank's
-  new material. `syllabus.services.effective_syllabus_requirements` is the one
-  resolver; the syllabus screen and assessment generation both use it.
-- Each grading must retain the exact syllabus it was assessed against.
-  Assessment item snapshots copy the full requirement text, so a past grading
-  is reconstructable and cannot be changed by a later syllabus edit. An
-  explicit `SyllabusVersion` is deliberately deferred (`docs/roadmap.md`).
-- Updating a syllabus must not change historical grading records.
-- Never hard-code syllabus rules directly into React components. Keep syllabus and grading rules in backend/domain data and APIs.
-- Student status is `ACTIVE`, `INACTIVE` or `LEFT`. `INACTIVE` is a temporary
-  break and blocks nothing; `LEFT` blocks grading registration. Both are
-  reversible and history is always retained.
-- Missing a grading must not automatically mean that a student left.
+## Rules that hold everywhere
 
-## Reference Data
+Each line is the rule; the link holds its detail.
 
-Age bands:
+- The backend is the authority: permission, grading and syllabus rules live in backend services and reach React through the API ([architecture](docs/architecture.md#principles)).
+- Every API shape is declared in the backend; `backend/schema.yml` and `frontend/src/api/schema.ts` are generated, never hand-written ([api](docs/api.md)).
+- Every state change goes through a service that writes its audit event in the same transaction ([architecture](docs/architecture.md#principles)).
+- Student details, attendance, grading comments and outcomes are personal data; every API action and screen grants the least it needs ([SECURITY](SECURITY.md), [privacy](docs/privacy.md)).
+- Audit events name a student by WKSA ID and record only that typed text was written or changed ([privacy](docs/privacy.md)).
+- History stays reproducible: final decisions, marks, comments, promotions and audit events are kept as written; a finished session is archived ([architecture](docs/architecture.md#principles), [features](docs/features.md)).
+- Every grading assesses the cumulative syllabus through one resolver; changing a mark after it is first set needs a written reason ([architecture](docs/architecture.md#principles)).
+- Test data is made up; secrets, credentials, production exports and real student data stay out of the repository ([CONTRIBUTING](CONTRIBUTING.md)).
+- Ask the owner before building anything under the roadmap's "Needs a decision first", and before a new dependency or a large schema or workflow choice ([roadmap](docs/roadmap.md)).
+- Every miss becomes a guard: a miss found after a change was handed over as done is fixed together with the check that would have caught it, or the PR says why only a person can ([development](docs/development.md#every-miss-becomes-a-guard)).
+- A change ships with its tests (success, validation, permission), its migration and its doc updates, and passes `make check` ([CONTRIBUTING](CONTRIBUTING.md)).
 
-- 8 and under
-- 9-12
-- 13-17
-- 18+
+## Done
 
-Ranks (as stored and shown; the black belt titles are abbreviated):
-
-- White
-- Yellow Stripe
-- Yellow
-- Blue Stripe
-- Blue
-- Red Stripe
-- Red
-- Brown Stripe
-- Brown
-- Black Stripe
-- DBN (Dahn Bo Nim)
-- JKN (Jo Kyo Nim)
-- KSN (Kyo Sa Nim)
-- PSBN (Pu Sa buhm Nim)
-- SBN (Sa Buhm nim)
-- PKJN (Pyung Kwahn Jung Nim)
-
-## Security and Privacy
-
-- Treat student details, attendance, grading comments, and outcomes as personal data.
-- Apply least-privilege permissions throughout the API and UI.
-- Sensitive changes must be auditable, especially syllabus changes, permission changes, final decisions, overrides, rank changes, and student status changes.
-- Sensitive actions are recorded in the append-only `audit` app. Events are
-  written inside the acting service's transaction and are immutable. Only
-  administrators, the designated Master, and holders of
-  `can_view_grading_audit_log` may read them, and user-management events are
-  administrator-only (`accounts.permissions.can_view_audit_log`).
-- Audit events never hold a student's name or date of birth: refer to a student
-  by WKSA ID (`audit.recording.student_label`) and put `student_id` in the
-  metadata; record which personal fields changed, not their values. Older events
-  are cleaned with `manage.py redact_student_audit` (`docs/privacy.md`).
-- Do not commit secrets, credentials, production exports, or real student data.
-- Prefer explicit fixtures and anonymised test data.
-
-## Engineering Rules
-
-- Inspect existing code, docs, tests, and contracts before changing implementation.
-- Do not add dependencies without explaining their purpose.
-- Do not silently change API contracts; update docs and tests when contracts change.
-- Database changes require migrations and tests.
-- Every feature requires success, validation, and permission tests where applicable.
-- Run relevant tests, linting, and type checking before finishing.
-- Avoid unrelated changes.
-- Prefer small, reviewable implementation slices.
-- Confirm unresolved decisions (`docs/roadmap.md`, "Needs a decision first") with
-  the owner before large scaffolding, dependency, schema, or workflow choices.
-- `docs/features.md` describes what exists and `docs/roadmap.md` is the one list
-  of remaining work. Update them in the same change when behaviour or scope changes.
-- Every API request and response is declared in `backend/schema.yml` and the
-  frontend's types are generated from it. Never hand-write an API type in the
-  frontend; declare the shape in the backend and regenerate.
-
-## Definition of Done
-
-- The requested behaviour is implemented.
-- Automated tests cover the new behaviour.
-- Existing relevant tests pass.
-- Formatting, linting, and type checks pass.
-- Required migrations are included.
-- Permission boundaries are tested.
-- No unrelated files are changed.
-- The final response lists changed files, commands run, and remaining risks.
+Done is a traced checklist: every item in the task's spec, design, mock-up or request names the file and line that builds it and, where code changed, the test that proves it, or is marked missing. Changed behaviour works in the running app (`run`), `make check` passes, and the final message gives that checklist, the files changed, the commands run and the risks left.

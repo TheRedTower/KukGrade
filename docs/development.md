@@ -8,7 +8,11 @@ a change, [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 - [Docker](https://docs.docker.com/get-docker/), for a local PostgreSQL
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.14 and the backend's dependencies
-- Node 22.22.2 or newer (Vite 8 and jsdom 31 require it)
+- Node 22.22.2 or newer (Vite 8 and jsdom 31 require it). CI and the image use the 22
+  line in `.nvmrc`; `npm ci` refuses a Node older than `"engines"` in
+  `frontend/package.json` allows.
+- VS Code offers the extensions in `.vscode/extensions.json` when the repository is
+  opened; most editors also read `.editorconfig`.
 
 ## Run it locally
 
@@ -30,6 +34,10 @@ npm ci
 npm run dev
 ```
 
+The `Makefile` holds the same steps: `make setup` once (it also installs the commit
+hooks), then `make backend` and `make frontend` in two terminals. `make` alone lists
+every target.
+
 The dev server forwards `/api` to the backend, so the browser only ever talks to
 <http://localhost:5173>. Open it, enter the setup code on the setup page and create the
 first administrator. The API's health check is <http://localhost:8000/api/health/>.
@@ -46,42 +54,37 @@ file is needed. The Django browsable API is available only in debug. See
 ## Checks
 
 CI runs all of these on every push and pull request. Run them before opening a pull
-request.
+request: `make check` runs the backend and frontend checks in order and stops at the
+first failure, and `make fix` applies Ruff's fixes and both formatters.
 
-**Backend** (needs the local PostgreSQL):
+**Commit hooks** (`.pre-commit-config.yaml`). `make hooks` installs them once per
+clone; they then run on the files in each commit and stop it when one fails or
+rewrites a file (stage the rewrite and commit again):
 
-```sh
-cd backend
-uv sync --frozen
-uv export --frozen --no-emit-project -o /tmp/requirements.txt
-uvx pip-audit@2.10.1 -r /tmp/requirements.txt --disable-pip   # known vulnerabilities, like npm audit below
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-DJANGO_DEBUG=true uv run python manage.py check
-DJANGO_DEBUG=true uv run python manage.py makemigrations --check --dry-run
-DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" DJANGO_DEBUG=false DJANGO_ALLOWED_HOSTS=kukgrade.example.com uv run python manage.py check --deploy --fail-level WARNING
-DJANGO_SETTINGS_MODULE=kukgrade.settings_test uv run python manage.py spectacular --file schema.yml --validate --fail-on-warn
-git diff --exit-code -- schema.yml
-uv run pytest -n auto
-```
+- the general file checks: trailing spaces, a final newline, LF line endings, valid
+  YAML, TOML and JSON, merge-conflict markers, files over 1 MB, private keys and
+  left-over debugger calls
+- django-upgrade, which rewrites code written for an older Django to the release in
+  use (its target is raised with Django)
+- Ruff (lint, with its fixes, and format), Prettier, ESLint and Stylelint, run from
+  the project's own lockfiles so they match CI; the frontend ones need `npm ci` first
 
-**Frontend:**
+Types, tests and the generated schema and types are too slow for every commit and stay
+with `make check` and CI. `uv run --project backend pre-commit run --all-files` runs
+the hooks on every file; CI runs the general and Django ones that way and skips the
+five it runs as steps of its own. The hooks live in `.git`, which every worktree
+shares, so a branch made before the hooks existed needs `dev` merged in (or
+`git commit --no-verify`) to commit.
 
-```sh
-cd frontend
-npm ci
-npm run generate:types
-git diff --exit-code -- src/api/schema.ts
-npm run lint        # ESLint, then Stylelint (stylelint.config.mjs) for the CSS
-npm run format:check   # Prettier (.prettierrc.json); `npm run format` rewrites the files
-                       # (blame skips the reformat: git config blame.ignoreRevsFile .git-blame-ignore-revs)
-npm run knip        # unused files, exports and dependencies (knip.json leaves out the generated types)
-npm run typecheck
-npm run test
-npm run build
-npm audit --audit-level=high
-```
+**Backend and frontend.** The `check-backend` and `check-frontend` targets in the
+[`Makefile`](../Makefile) are the list, one command a line, in the order CI runs them; the
+backend needs the local PostgreSQL. Between them they cover: known vulnerabilities in the
+locked packages (pip-audit, `npm audit`), the commit hooks on every file, Ruff, Prettier,
+ESLint and Stylelint, mypy and TypeScript, Django's checks (the deploy check included) and
+missing migrations, the generated schema and types being up to date, unused frontend files
+and exports (knip), both test suites, and the frontend build. `make check-backend` or
+`make check-frontend` runs one side. The reformat commit is skipped by blame with
+`git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
 **Production image** (from the repository root):
 
@@ -132,6 +135,48 @@ npm run test:widths                 # every screen: Chrome at nine widths, WebKi
 The two `git diff --exit-code` steps prove the committed OpenAPI schema matches the
 serializers and the committed frontend types match the schema.
 
+## Getting a change right
+
+Three habits that catch at design and build time what audits used to find later.
+
+### Design questions
+
+Every spec answers each question in writing before code, or says "not affected" and why:
+
+1. **Write paths.** Every way the records this touches can change: API actions, services, Django admin, imports, bulk and sweep jobs, management commands, the demo seed. The rule holds on each, and each is named.
+2. **States.** Every status of every record touched, including deleted, closed, Left, archived, locked and decided: what happens, and what the screen shows, in each.
+3. **Existing data.** What happens to rows already in the database, and to a database that ran an earlier migration or release.
+4. **Undo.** How a mistake is put right, and by whom; if it cannot be, the confirm that guards it.
+5. **At once.** Two people, two tabs or the sweep acting together: which lock, and who wins.
+6. **Roles.** Who can, who can see, and what each sees when they cannot; the server serves the rule as a field (see [Conventions](#conventions)).
+7. **Personal data and audit.** The audit event and what is shown or exported, within [what the audit log may hold](privacy.md#what-an-event-holds).
+8. **Docs.** Each promise in `features.md` or `privacy.md` added or changed, and the test that proves it (see [Conventions](#conventions)).
+9. **Devices.** iPad mini and phone width; light, dark and system theme.
+
+### Review checklist
+
+Every review round answers each item with findings at `file:line`, or "none: looked at" followed by the paths it read. A round that cannot say where it looked is not clean. Rounds repeat until one finds nothing but wording nits (fix those or list them in the pull request); an agent runs the last at high effort or on a stronger model.
+
+1. **Every path.** Does each rule the change touches hold on every path that makes the same change (see [A rule covers every path](#conventions))?
+2. **Screens ask the server.** Does any screen work out a rule the server owns instead of reading its field (see [Conventions](#conventions))?
+3. **Said once.** Is any rule, choice value or message written in more than one place?
+4. **Least permission.** Does each new action and screen grant the least it needs, with a permission test?
+5. **Docs are true.** Is every promise the change adds or touches in `features.md` or `privacy.md` true in the code, with its test (see [Conventions](#conventions))?
+6. **Nothing left behind.** Is anything the change made unused still there: code, tests, mocks, CSS, doc mentions?
+7. **Tests prove it.** Are the tests [Conventions](#conventions) asks for there, and do they reach every path from item 1?
+8. **Bad input.** Does empty, wrong-typed or oversized input get a 400 with a plain message, never a 500 or a silent ignore? Does a failed load say so instead of showing an empty list?
+9. **At once.** What happens with two requests, two tabs or the sweep at the same moment, and which lock decides?
+10. **Audit.** Does every change record its audit event in the same transaction, holding only [what an event may hold](privacy.md#what-an-event-holds)?
+11. **History.** Do existing rows, and databases that ran earlier migrations, still work? Does anything kept as final change (see [Principles](architecture.md#principles))?
+12. **Layout.** Does every changed screen hold at iPad mini and phone width, in light, dark and system theme?
+13. **Copy.** Does every changed screen show plain words: no internal codes or enum values, raw errors or "Failed to"? WKSA IDs and the rank and title abbreviations in [the syllabus](features.md#the-syllabus) (DBN, JKN and the rest) stay.
+14. **Load.** Does any list or import add a query per row, or run unbounded?
+15. **Decided silently.** Did the code make a decision the spec did not? Raise it with the owner.
+
+### Every miss becomes a guard
+
+When a review, an audit, a smoke test or the owner finds a miss after a change was handed over as done (reported to the owner, in an open pull request, or merged), the fix also adds or extends the check that would have caught it (a test that scans the code, a lint rule, a design question or a checklist item), or says in the pull request why only a person can catch it.
+
 ## Conventions
 
 - **Every feature has tests**: a success case, a validation case and a permission
@@ -155,6 +200,11 @@ serializers and the committed frontend types match the schema.
   moves to `serve` when a change already touches it.
 - **Never hand-write an API type** in the frontend. Declare the shape in the backend
   (`@extend_schema`), regenerate `schema.yml`, then `npm run generate:types`.
+- **The "who can do what" table in [features.md](features.md#roles-and-permissions) is generated.**
+  Its rows are the role grants in `backend/accounts/groups.py` (each says what it allows),
+  the Master authorities and the audit-log rule. After changing a grant, run
+  `python manage.py write_permissions_table` from `backend/`; a test fails while the table
+  differs, or while an action checks a permission no row holds.
 - **Layout numbers live in `frontend/src/layout.css`, nowhere else**, and the page is the
   only thing that scrolls. See [Layout](#layout).
 - **Build with the shared pieces, not your own CSS.** There is one piece for each job; see
@@ -393,15 +443,17 @@ same change and update this table.
 
 Nobody edits dependency versions or base-image digests by hand.
 [Dependabot](../.github/dependabot.yml) opens a weekly pull request when a Python
-package, an npm package, a GitHub Action, or a base image pinned in the `Dockerfile` has
-a newer version. Each updates the manifest and its lockfile together and runs the full
+package, an npm package, a GitHub Action, a commit hook repository in
+`.pre-commit-config.yaml`, or a base image pinned in the `Dockerfile` has a newer
+version. Each updates the manifest and its lockfile together and runs the full
 CI. Merge one once its checks are green.
 
 - Minor and patch updates arrive grouped; a major version gets its own pull request.
 - A new Python or Node _line_ is never proposed automatically: it is a decision. Change
   `python:3.14-slim` in the `Dockerfile`, `requires-python` and the tool targets in
   `backend/pyproject.toml` (then `uv lock`), `backend/.python-version`, `node:22-alpine`
-  and `node-version` in `.github/workflows/ci.yml`, together.
+  and `.nvmrc` (which CI reads), together. A new Django release also raises
+  django-upgrade's `--target-version` in `.pre-commit-config.yaml`.
 - Held back on purpose (ignored in the Dependabot config): Django 6 and django-stubs 6
   (Django 5.2 is long-term support to 2028), djangorestframework-stubs 3.17 and later
   (they need django-stubs 6) and TypeScript 7 (`openapi-typescript` does

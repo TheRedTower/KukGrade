@@ -28,8 +28,17 @@ from accounts.models import User
 # whole. Leaving 'put' out of http_method_names is what answers 405 for it -
 # the router still binds PUT to an update mixin's method, and these are the
 # methods dispatch checks first. A viewset that needs PUT adds it, saying why.
+#
+# Every viewset is checked against its own permission_map, by the project
+# default (settings.REST_FRAMEWORK). A viewset that needs a further check adds
+# its class after HasRequiredPermissions, never in place of it.
 class KukGradeViewSet[M: models.Model](GenericViewSet[M]):
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    # No rate limit unless an action names its scope, as the PDF exports do
+    # with @action(throttle_scope=...), or a viewset names one and limits it
+    # to the action it means in get_throttles (the import upload). The rates
+    # are settings.REST_FRAMEWORK's.
+    throttle_scope: str | None = None
 
     @property
     def actor(self) -> User:

@@ -27,8 +27,10 @@ from gradings.testing import (
     student,
     user,
 )
+from kukgrade import kept
 from kukgrade.testing import results
 from students.services import create_student, delete_student
+from students.testing import leave
 
 pytestmark = pytest.mark.django_db
 
@@ -129,11 +131,14 @@ def test_events_written_before_the_ids_were_carried_are_still_found() -> None:
     session, (first, _second) = graded_session()
     from django.db import connection
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "UPDATE audit_auditevent SET metadata = metadata - 'session_id'"
-            " - 'candidate_id' - 'student_id'",
-        )
+    # As an older release wrote them: the events are kept, so only past the
+    # database's own refusal.
+    with kept.bypassing(AuditEvent, reason="Older events, as written then."):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE audit_auditevent SET metadata = metadata - 'session_id'"
+                " - 'candidate_id' - 'student_id'",
+            )
 
     events = history(administrator(), f"session:{session.pk}")
 
@@ -160,11 +165,14 @@ def test_a_removed_candidates_own_events_are_still_its_history() -> None:
     # An event written before the ids were carried: only its entity id says whose.
     from django.db import connection
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "UPDATE audit_auditevent SET metadata = metadata - 'candidate_id'"
-            " - 'session_id'",
-        )
+    # As an older release wrote them: the events are kept, so only past the
+    # database's own refusal.
+    with kept.bypassing(AuditEvent, reason="Older events, as written then."):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE audit_auditevent SET metadata = metadata - 'candidate_id'"
+                " - 'session_id'",
+            )
 
     events = history(administrator(), f"candidate:{removed_id}")
 
@@ -212,7 +220,7 @@ def test_a_malformed_or_unknown_history_is_an_empty_page_not_an_error() -> None:
             assert results(response) == []
 
 
-def test_the_subject_is_named_as_it_is_now_and_blank_once_erased() -> None:
+def test_the_subject_is_named_as_it_is_now_and_blank_once_deleted() -> None:
     session, (first, _second) = graded_session()
     admin = administrator()
 
@@ -245,14 +253,14 @@ def test_the_subject_is_named_as_it_is_now_and_blank_once_erased() -> None:
     )
 
     remover = user("history-remover@example.com", role=User.Role.ADMINISTRATOR)
-    # Deleted after their decision: the record stays for its history, so the
-    # subject is still named and still leads to it.
-    delete_student(first.student, remover)
+    # Left: the record stays, name and all, so the subject still leads to it.
+    name = first.student.first_name
+    leave(first.student)
     kept = admin.get(
         "/api/audit-events/subject/",
         {"subject": f"student:{first.student_id}"},
     ).json()
-    assert first.student.first_name in kept["name"]
+    assert name in kept["name"]
     assert kept["exists"] is True
 
     # A record with no history is erased: blank once gone.

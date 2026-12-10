@@ -23,6 +23,7 @@ from reportlab.platypus import Flowable, KeepTogether, Paragraph, Table, TableSt
 
 from accounts.models import User
 from accounts.people import named
+from accounts.permissions import VIEW_PROMOTION_PERMISSION
 from audit.models import AuditAction
 from audit.recording import student_label
 from gradings.exports import pdf
@@ -40,12 +41,18 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
 )
-from gradings.read_models import assessment_overall, item_remarks
+from gradings.read_models import (
+    READINESS_PERCENT,
+    assessment_overall,
+    grading_readiness,
+    item_remarks,
+    short_of_readiness,
+    stripe_name,
+)
 from syllabus.models import CORE_CATEGORIES, age_band_description
 
 NOT_SEALED = "Their assessment is not sealed yet."
 KIND = "Grading record"
-PROMOTION_PERMISSION = "gradings.view_promotion"
 
 
 def _assessment(candidate: GradingCandidate) -> CandidateAssessment | None:
@@ -76,6 +83,7 @@ def _candidates() -> QuerySet[GradingCandidate]:
         *item_remarks()
     )
     return GradingCandidate.objects.select_related(
+        "session",
         "student",
         "from_rank",
         "testing_for_rank",
@@ -103,7 +111,7 @@ def export_records(
             _candidates(),
             _refusal,
         )
-        shows_promotion = actor.has_perm(PROMOTION_PERMISSION)
+        shows_promotion = actor.has_perm(VIEW_PROMOTION_PERMISSION)
         document = pdf.Document(
             file_name=_file_name(current, candidates),
             kind=KIND,
@@ -157,7 +165,7 @@ WITHDRAWN = ("WITHDRAWN", "Withdrawn")
 
 
 def _state(candidate: GradingCandidate) -> tuple[str, str]:
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_withdrawn:
         return WITHDRAWN
     outcome = _outcome(candidate)
     if outcome is not None and outcome.status == CandidateOutcome.Status.FINALISED:
@@ -248,7 +256,7 @@ def _outcome_rows(
 ) -> list[tuple[str, object]]:
     outcome = _outcome(candidate)
     rows: list[tuple[str, object]] = []
-    if candidate.status == GradingCandidate.Status.WITHDRAWN:
+    if candidate.is_withdrawn:
         rows.append(("Withdrawn", _withdrawal(candidate)))
         if candidate.withdrawal_note:
             rows.append(("Withdrawal note", candidate.withdrawal_note))
@@ -284,9 +292,19 @@ def _outcome_rows(
             rows.append(("Proposal note", outcome.proposal_notes))
     else:
         rows.append(("Proposal", "No proposal recorded"))
+    readiness = grading_readiness(candidate)
+    if readiness is not None:
+        rows.append(("Readiness", _readiness(readiness)))
     if shows_promotion:
         rows.append(("Promotion", _promotion(candidate, outcome)))
     return rows
+
+
+def _readiness(percent: int) -> str:
+    met = f"{percent}% of the syllabus through JKN met"
+    if short_of_readiness(percent):
+        return f"{met} · below the {READINESS_PERCENT}% a national testing needs"
+    return f"{met} · {READINESS_PERCENT}% needed for a first national testing"
 
 
 def _withdrawal(candidate: GradingCandidate) -> str:
@@ -307,6 +325,8 @@ def _promotion(candidate: GradingCandidate, outcome: CandidateOutcome | None) ->
     if promotion is not None:
         return f"{promotion.to_rank.name}, from {pdf.day(promotion.effective_date)}"
     if outcome is not None and outcome.final_outcome == CandidateOutcome.Outcome.PASS:
+        if candidate.is_stripe_grading:
+            return f"{stripe_name(candidate)}, not a promotion"
         return "Not promoted yet"
     return "Not promoted"
 

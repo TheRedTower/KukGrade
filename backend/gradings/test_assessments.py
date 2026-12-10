@@ -17,6 +17,7 @@ from accounts.permissions import AUTHORITY_PERMISSIONS
 from accounts.testing import grant_permission
 from audit.models import AuditAction, AuditEvent
 from gradings.assessment_services import (
+    assessment_deletion_blocker,
     delete_candidate_assessment,
     generate_candidate_assessment,
     update_candidate_assessment,
@@ -53,7 +54,7 @@ from gradings.testing import (
     student,
     user,
 )
-from kukgrade.testing import results
+from kukgrade.testing import arrange, results
 from syllabus.models import AgeBand, SyllabusItem, SyllabusRequirement
 from syllabus.services import effective_syllabus_requirements
 
@@ -975,7 +976,7 @@ def test_assessment_list_counts_in_the_database_and_agrees_with_the_summary() ->
     untouched = assessment(candidate=candidate(session=session))
     marker = user("assessment-list-marker@example.com")
     optional = list(marked.items.order_by("pk").values_list("pk", flat=True))[::4]
-    marked.items.filter(pk__in=optional).update(required=False)
+    arrange(marked.items.filter(pk__in=optional), required=False)
     everything = list(marked.items.order_by("pk"))
     # Required and optional items, each met, not met and left unassessed.
     for position, item in enumerate(everything):
@@ -1106,8 +1107,12 @@ def test_deleting_an_assessment_with_a_final_decision_is_refused() -> None:
     )
     events_before = AuditEvent.objects.count()
 
-    with pytest.raises(ValidationError, match="never erased"):
+    # The delete and the screen's flag ask the same rule.
+    blocker = assessment_deletion_blocker(generated)
+    assert blocker is not None
+    with pytest.raises(ValidationError) as refusal:
         delete_candidate_assessment(generated, admin)
+    assert refusal.value.message_dict == blocker
 
     client = APIClient()
     client.force_authenticate(user=admin)
@@ -1141,6 +1146,7 @@ def test_deleting_an_assessment_removes_its_proposal() -> None:
     client.force_authenticate(user=admin)
     listed = results(client.get(f"/api/gradings/assessments/?candidate={built.id}"))
     assert listed[0]["can_delete"] is True
+    assert assessment_deletion_blocker(proposal.assessment) is None
 
     delete_candidate_assessment(proposal.assessment, admin)
 
@@ -1347,7 +1353,7 @@ def test_assessment_item_api_lists_items_in_syllabus_order() -> None:
     ]
 
 
-def test_editing_assessment_notes_is_audited_with_both_versions() -> None:
+def test_editing_assessment_notes_is_audited_without_the_words() -> None:
     generated = start_assessment(
         assessment(
             candidate=candidate(
@@ -1363,8 +1369,9 @@ def test_editing_assessment_notes_is_audited_with_both_versions() -> None:
     [event] = AuditEvent.objects.filter(action=AuditAction.ASSESSMENT_UPDATED)
     assert event.actor == actor
     assert event.metadata == {
-        "before": {"notes": ""},
-        "after": {"notes": "Strong stances"},
+        "changed_fields": ["notes"],
+        "before": {},
+        "after": {},
         "student_id": generated.candidate.student_id,
         "candidate_id": generated.candidate_id,
         "session_id": generated.candidate.session_id,

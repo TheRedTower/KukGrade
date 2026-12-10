@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import transaction
 from django.utils import timezone
 
 from accounts.people import title_of
@@ -48,12 +48,12 @@ from gradings.models import (
     LegacyPersonState,
     LegacyRecordKind,
 )
+from kukgrade import kept
 from ranks.matching import active_rank_lookup
-from students.models import STUDENT_DELETED_MESSAGE
+from students.models import STUDENT_LEFT_MESSAGE, Student
 
 if TYPE_CHECKING:
     from accounts.models import User
-    from students.models import Student
 
 
 PERSON_GONE_MESSAGE = "This person no longer exists."
@@ -116,16 +116,21 @@ def _set_records(records: Sequence[LegacyGradingRecord], **fields: Any) -> None:
     The fields a decision changes (person, person_confirmed, student) are
     ones a record may change after import (LegacyGradingRecord's mutable
     fields), so the per-record clean() that guards the source fields has
-    nothing to check; the unbound QuerySet.update passes the queryset's
+    nothing to check; kukgrade.kept.bypass_update passes the queryset's
     refusal of a bulk change on purpose, as the cleanup services pass its
     refusal of a bulk delete.
     """
     allowed = {"person", "person_confirmed", "student"}
-    assert set(fields) <= allowed, set(fields) - allowed
+    # Raised, not asserted: `python -O` drops an assert, and with it the rule.
+    if not set(fields) <= allowed:
+        others = sorted(set(fields) - allowed)
+        msg = f"Only who a record is about changes here, not {others}."
+        raise ValueError(msg)
     if not records:
         return
-    models.QuerySet.update(
+    kept.bypass_update(
         LegacyGradingRecord.objects.filter(pk__in=[r.pk for r in records]),
+        reason="Who a record is about is a decision, not what the workbook said.",
         **fields,
         updated_at=timezone.now(),
     )
@@ -199,10 +204,10 @@ def _prepare_link(
     ):
         # Linked there already, every record with them: nothing to record.
         return None
-    if student.deleted_at is not None:
-        # A deleted student keeps the records already theirs, but their
-        # record is closed: nothing new is linked to it.
-        raise ValidationError({"student": [STUDENT_DELETED_MESSAGE]})
+    if student.status == Student.Status.LEFT:
+        # Their records keep them, but their record is closed: nothing new is
+        # linked to it until they are reinstated.
+        raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     if not replace and any(r.student_id not in (None, student.pk) for r in records):
         raise ValidationError({"student": [LINKED_ELSEWHERE_MESSAGE]})
     return _Link(person, student, records)
@@ -383,6 +388,44 @@ def reopen_person(person_id: int, *, version: int, actor: User) -> LegacyPerson:
     return person
 
 
+def _chosen_to_move(
+    records: Sequence[LegacyGradingRecord],
+    record_ids: Sequence[int],
+    *,
+    all_of_them: str,
+) -> list[LegacyGradingRecord]:
+    """The records chosen to leave a person: some of theirs, never none and
+    never every one (`all_of_them` says what to do instead)."""
+    wanted = set(record_ids)
+    theirs = {r.pk for r in records}
+    if not wanted:
+        raise ValidationError({"records": ["Choose the records to move."]})
+    if wanted - theirs:
+        raise ValidationError(
+            {"records": ["Only this person's records, not voided, can be moved."]},
+        )
+    if wanted == theirs:
+        raise ValidationError({"records": [all_of_them]})
+    return [r for r in records if r.pk in wanted]
+
+
+def _refuse_two_results_on_a_sheet(
+    records: Sequence[LegacyGradingRecord],
+    *,
+    field: str,
+) -> None:
+    """One person sat at most one grading per sheet (a month's results)."""
+    sheets = Counter(
+        (r.cycle_year, r.cycle_month)
+        for r in records
+        if r.record_kind == LegacyRecordKind.GRADING_RESULT
+    )
+    if any(count > 1 for count in sheets.values()):
+        raise ValidationError(
+            {field: ["Two results on one sheet cannot be one person."]},
+        )
+
+
 @transaction.atomic
 def split_person(
     person_id: int,
@@ -397,19 +440,11 @@ def split_person(
     person."""
     person = _checked(_lock_people([person_id]), person_id, version)
     records = _live_records(person)
-    wanted = set(record_ids)
-    theirs = {r.pk for r in records}
-    if not wanted:
-        raise ValidationError({"records": ["Choose the records to move."]})
-    if wanted - theirs:
-        raise ValidationError(
-            {"records": ["Only this person's records, not voided, can be moved."]},
-        )
-    if wanted == theirs:
-        raise ValidationError(
-            {"records": ["Leave at least one record with this person."]},
-        )
-    moving = [r for r in records if r.pk in wanted]
+    moving = _chosen_to_move(
+        records,
+        record_ids,
+        all_of_them="Leave at least one record with this person.",
+    )
     ranks = active_rank_lookup()
     new_person = LegacyPerson.objects.create(
         **person_fields([entry_for(r, ranks) for r in moving], compared_all=True),
@@ -431,8 +466,8 @@ def split_person(
         metadata={
             "person_id": person.pk,
             "new_person_id": new_person.pk,
-            "records_moved": len(wanted),
-            "record_ids": sorted(wanted),
+            "records_moved": len(moving),
+            "record_ids": sorted(r.pk for r in moving),
             **({"student_id": unlinked} if unlinked is not None else {}),
         },
     )
@@ -464,36 +499,17 @@ def move_records(
     except ValidationError as refused:
         raise ValidationError({"to": refused.messages}) from refused
     records = _live_records(person)
-    wanted = set(record_ids)
-    theirs = {r.pk for r in records}
-    if not wanted:
-        raise ValidationError({"records": ["Choose the records to move."]})
-    if wanted - theirs:
-        raise ValidationError(
-            {"records": ["Only this person's records, not voided, can be moved."]},
-        )
-    if wanted == theirs:
-        raise ValidationError(
-            {
-                "records": [
-                    "These are all of this person's records: merge the two "
-                    "people instead.",
-                ],
-            },
-        )
+    moving = _chosen_to_move(
+        records,
+        record_ids,
+        all_of_them=(
+            "These are all of this person's records: merge the two people instead."
+        ),
+    )
     destination = _live_records(to)
     if not destination:
         raise ValidationError({"to": [NO_RECORDS_MESSAGE]})
-    moving = [r for r in records if r.pk in wanted]
-    sheets = Counter(
-        (r.cycle_year, r.cycle_month)
-        for r in (*destination, *moving)
-        if r.record_kind == LegacyRecordKind.GRADING_RESULT
-    )
-    if any(count > 1 for count in sheets.values()):
-        raise ValidationError(
-            {"to": ["Two results on one sheet cannot be one person."]},
-        )
+    _refuse_two_results_on_a_sheet((*destination, *moving), field="to")
 
     decided = _STRENGTH[LegacyPersonState(person.state)] == 2
     alike = decided and _decision(person) == _decision(to)
@@ -521,7 +537,7 @@ def move_records(
             "person_id": person.pk,
             "to_person_id": to.pk,
             "records_moved": len(moving),
-            "record_ids": sorted(wanted),
+            "record_ids": sorted(r.pk for r in moving),
             **({"student_id": left} if left is not None else {}),
         },
     )
@@ -588,15 +604,7 @@ def merge_people(
         raise ValidationError({"person": [NO_RECORDS_MESSAGE]})
     if not theirs:
         raise ValidationError({"other": [NO_RECORDS_MESSAGE]})
-    sheets = Counter(
-        (r.cycle_year, r.cycle_month)
-        for r in (*mine, *theirs)
-        if r.record_kind == LegacyRecordKind.GRADING_RESULT
-    )
-    if any(count > 1 for count in sheets.values()):
-        raise ValidationError(
-            {"other": ["Two results on one sheet cannot be one person."]},
-        )
+    _refuse_two_results_on_a_sheet((*mine, *theirs), field="other")
 
     # The firmer decision stays; ties keep this person's.
     keeper = (

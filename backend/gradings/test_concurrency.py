@@ -41,13 +41,14 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import connection
+from django.utils import timezone
 
 from accounts.models import User
 from accounts.permissions import FINAL_GRADING_DECISION_PERMISSION
@@ -101,7 +102,11 @@ from gradings.testing import (
 )
 from kukgrade.testing import interleave
 from students.models import Student
-from students.services import delete_student, update_student
+from students.services import (
+    delete_student,
+    leave_long_inactive_students,
+    update_student,
+)
 
 pytestmark = [
     # serialized_rollback: a transactional test flushes the database
@@ -804,88 +809,50 @@ def test_assessment_cleanup_refuses_a_decision_recorded_meanwhile() -> None:
     assert events(AuditAction.ASSESSMENT_DELETED, generated) == 0
 
 
-def test_student_deletion_waits_for_a_promotion_in_flight() -> None:
-    """A deletion that meets a promotion being recorded waits for it, then
-    keeps the student's record with that promotion, instead of refusing on
-    a stale read or erasing what was just recorded."""
-    built, _generated = locked_completed_candidate()
-    outcome = finalised_outcome(built)
-    remover = user(
-        "race-delete-student-admin@example.com", role=User.Role.ADMINISTRATOR
-    )
-    promoting_actor = promoter("race-delete-student-promoter@example.com")
-    stale_student = Student.objects.get(pk=built.student_id)
-    stale_outcome = CandidateOutcome.objects.get(pk=outcome.pk)
+def test_a_student_is_not_erased_while_being_registered() -> None:
+    """The deletion waits for the registration in flight, then refuses: the
+    student has grading history now, instead of erasing it on a stale read."""
+    subject = student(wksa_id="123-4-801")
+    session = grading_session(status=GradingSession.Status.OPEN)
+    remover = user("race-erase-admin@example.com", role=User.Role.ADMINISTRATOR)
+    stale_student = Student.objects.get(pk=subject.pk)
 
-    promoting, deleting = interleave(
-        lambda: promote_candidate(stale_outcome, promoting_actor),
-        lambda: delete_student(stale_student, remover),
-        pause_first_at="gradings.outcome_services.record",
-    )
-
-    assert isinstance(promoting, Promotion), promoting
-    assert deleting is False
-    kept = Student.objects.get(pk=built.student_id)
-    assert kept.deleted_at is not None
-    assert Promotion.objects.filter(student_id=built.student_id).exists()
-
-
-def test_a_student_is_not_deleted_while_their_decision_is_being_recorded() -> None:
-    """The deletion waits for the decision, then refuses: a Pass still
-    waits for its promotion."""
-    built, _generated = locked_completed_candidate()
-    proposal = propose_for_candidate(
-        built,
-        CandidateOutcome.Outcome.PASS,
-        "Ready.",
-        user("race-delete-proposer@example.com"),
-    )
-    remover = user("race-delete-undecided@example.com", role=User.Role.ADMINISTRATOR)
-    stale_student = Student.objects.get(pk=built.student_id)
-
-    deciding, deleting = interleave(
-        lambda: finalise_candidate_outcome(
-            proposal,
-            CandidateOutcome.Outcome.PASS,
-            "Final decision recorded.",
-            "",
-            master("race-delete-master@example.com"),
+    registering, deleting = interleave(
+        lambda: register_candidate(
+            session=session,
+            student=subject,
+            testing_for_rank=rank("YELLOW_STRIPE"),
+            actor=user("race-erase-registrar@example.com"),
         ),
         lambda: delete_student(stale_student, remover),
-        pause_first_at="gradings.outcome_services.record",
+        pause_first_at="gradings.services.record",
     )
 
-    assert isinstance(deciding, CandidateOutcome), deciding
-    refused(deleting, "promotion has not been recorded")
-    assert Student.objects.get(pk=built.student_id).deleted_at is None
+    assert not isinstance(registering, Exception), registering
+    refused(deleting, "grading history")
+    assert Student.objects.filter(pk=subject.pk).exists()
 
 
-def test_an_edit_racing_a_deletion_does_not_change_the_closed_record() -> None:
-    """The edit loaded the student before the deletion committed; it waits
-    on the student lock, then sees the record closed (Codex, #192)."""
-    built, _generated = locked_completed_candidate()
-    finalised_outcome(
-        built,
-        proposed=CandidateOutcome.Outcome.FAIL,
-        final=CandidateOutcome.Outcome.FAIL,
+def test_an_edit_racing_leaving_sees_the_record_closed() -> None:
+    """The edit loaded the student before they left; it waits on the student
+    lock, then sees the record closed."""
+    subject = student(wksa_id="123-4-802", status=Student.Status.INACTIVE)
+    Student.objects.filter(pk=subject.pk).update(
+        status_changed_at=timezone.now() - timedelta(days=6 * 366),
     )
-    remover = user("race-delete-edit-admin@example.com", role=User.Role.ADMINISTRATOR)
-    editor = user("race-delete-editor@example.com")
-    stale_for_delete = Student.objects.get(pk=built.student_id)
-    stale_for_edit = Student.objects.get(pk=built.student_id)
-    name_before = stale_for_edit.first_name
+    stale_for_edit = Student.objects.get(pk=subject.pk)
+    editor = user("race-leave-editor@example.com")
 
-    deleting, editing = interleave(
-        lambda: delete_student(stale_for_delete, remover),
+    leaving, editing = interleave(
+        leave_long_inactive_students,
         lambda: update_student(stale_for_edit, first_name="Changed", actor=editor),
         pause_first_at="students.services.record",
     )
 
-    assert deleting is False
-    refused(editing, "has been deleted")
-    kept = Student.objects.get(pk=built.student_id)
-    assert kept.deleted_at is not None
-    assert kept.first_name == name_before
+    assert leaving == 1
+    refused(editing, "has left")
+    kept = Student.objects.get(pk=subject.pk)
+    assert (kept.status, kept.first_name) == (Student.Status.LEFT, subject.first_name)
 
 
 def test_concurrent_student_edits_both_survive() -> None:
@@ -898,7 +865,9 @@ def test_concurrent_student_edits_both_survive() -> None:
 
     renaming, leaving = interleave(
         lambda: update_student(first_copy, first_name="After", actor=renamer),
-        lambda: update_student(second_copy, status=Student.Status.LEFT, actor=leaver),
+        lambda: update_student(
+            second_copy, status=Student.Status.INACTIVE, actor=leaver
+        ),
         pause_first_at="students.services.record",
     )
 
@@ -906,7 +875,7 @@ def test_concurrent_student_edits_both_survive() -> None:
     assert isinstance(leaving, Student)
     subject.refresh_from_db()
     assert subject.first_name == "After"
-    assert subject.status == Student.Status.LEFT
+    assert subject.status == Student.Status.INACTIVE
     status_event = AuditEvent.objects.get(
         action=AuditAction.STUDENT_STATUS_CHANGED,
         entity_id=str(subject.pk),
@@ -990,7 +959,7 @@ def test_role_change_and_master_grant_cannot_both_succeed() -> None:
     )
 
     assert isinstance(granting, User)
-    refused(changing_role, "cannot become an administrator")
+    refused(changing_role, "cannot take the Administrator role")
     fresh = User.objects.get(pk=target.pk)
     assert fresh.role == User.Role.INSTRUCTOR
     assert fresh.has_perm(FINAL_GRADING_DECISION_PERMISSION)

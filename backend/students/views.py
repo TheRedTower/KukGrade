@@ -12,13 +12,14 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.serializers import BaseSerializer
 
-from accounts.permissions import HasRequiredPermissions
 from gradings.models import GradingCandidate, GradingSession
 from gradings.read_models import (
     student_rank_timeline,
     unified_student_grading_history,
     with_current_grading,
     with_next_rank,
+    with_readiness,
+    with_stripes,
 )
 from gradings.services import ranks_open_for_grading, unsettled_registrations
 from kukgrade.filtering import (
@@ -135,9 +136,8 @@ class StudentViewSet(
     ServiceDestroyMixin,
     KukGradeViewSet[Student],
 ):
-    # DELETE is the administrator-only delete, which keeps a student with
-    # history and erases only one with none - see
-    # accounts.groups._DATA_CLEANUP_PERMISSIONS.
+    # DELETE is the administrator-only erase of a student with no history -
+    # see accounts.groups._DATA_CLEANUP.
     delete_service = staticmethod(delete_student)
 
     def perform_create(self, serializer: BaseSerializer[Student]) -> None:
@@ -153,7 +153,6 @@ class StudentViewSet(
             **serializer.validated_data,
         )
 
-    permission_classes = [HasRequiredPermissions]
     serializer_class = StudentSerializer
     permission_map = {
         "list": ("students.view_student",),
@@ -179,7 +178,13 @@ class StudentViewSet(
         return StudentSerializer
 
     query_filters = (
-        choices_in("status", "status", Student.Status.values),
+        choices_in(
+            "status",
+            "status",
+            Student.Status.values,
+            "Students who have left are listed only when asked for here, or "
+            "when listing one import's students.",
+        ),
         exact("current_rank_code", "current_rank__code"),
         by_id("current_rank", "current_rank_id"),
         _AGE_BAND,
@@ -192,26 +197,28 @@ class StudentViewSet(
         STUDENT_SEARCH,
     )
 
-    _READABLE_ONCE_DELETED = frozenset({"retrieve", "rank_history", "grading_history"})
-
     def get_queryset(self) -> QuerySet[Student]:
         students = Student.objects.select_related("current_rank").order_by(
             "last_name",
             "first_name",
             "wksa_id",
         )
-        if self.action not in self._READABLE_ONCE_DELETED:
-            # A deleted student is gone from the lists and closed to
-            # changes; only their page and history stay readable, so a past
-            # grading can still show who it was.
-            students = students.filter(deleted_at__isnull=True)
         if self.action == "list":
-            return with_next_rank(
-                with_current_grading(
-                    with_age_band_on(students, self._age_band_date()),
-                ),
+            # A student who has left is out of the list unless asked for. One
+            # student is always reachable, so a link to them still opens.
+            params = self.request.query_params
+            if not params.get("status") and not params.get("source_import"):
+                students = students.exclude(status=Student.Status.LEFT)
+            return with_readiness(
+                with_stripes(
+                    with_next_rank(
+                        with_current_grading(
+                            with_age_band_on(students, self._age_band_date()),
+                        ),
+                    ),
+                )
             )
-        return with_next_rank(students).prefetch_related(
+        return with_readiness(with_stripes(with_next_rank(students))).prefetch_related(
             "previous_wksa_ids",
             "extra_information",
         )

@@ -91,6 +91,7 @@ describe("UserDetailScreen", () => {
       can_reconcile_imported_history: true,
       can_delete_students: true,
       can_read_audit_log: true,
+      can_set_stripes_before: false,
       must_change_password: false,
     };
     mockGetManagedUser.mockReset().mockResolvedValue(managedUser);

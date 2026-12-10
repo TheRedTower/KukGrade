@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -12,9 +13,18 @@ from django.db.migrations.executor import MigrationExecutor
 
 from audit.details import RankNames, event_details
 from audit.models import AuditEvent
+from kukgrade.testing import migrate_to_latest
 
 BEFORE = [("audit", "0005_kept_records_in_the_database")]
 AFTER = [("audit", "0006_no_typed_text")]
+
+
+@pytest.fixture(autouse=True)
+def back_to_the_latest_schema() -> Iterator[None]:
+    yield
+    migrate_to_latest()
+
+
 TYPED = "Zeta-wrote-this"
 
 OLD_EVENTS: dict[str, tuple[str, str, dict[str, Any]]] = {

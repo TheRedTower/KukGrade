@@ -175,6 +175,7 @@ export const authUser = {
   can_reconcile_imported_history: false,
   can_delete_students: false,
   can_read_audit_log: false,
+  can_set_stripes_before: false,
   must_change_password: false,
 } satisfies AuthUser;
 
@@ -185,6 +186,7 @@ export const ADMINISTRATOR_CAPABILITIES = {
   can_reconcile_imported_history: true,
   can_delete_students: true,
   can_read_audit_log: true,
+  can_set_stripes_before: true,
 } satisfies Partial<AuthUser>;
 
 /**
@@ -347,8 +349,8 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
 }
 
 export const ABOUT = {
-  version: "0.4.1",
-  release: "0.4.1",
+  version: "0.4.2",
+  release: "0.4.2",
   commit: "5198f1b",
   built_at: "2026-10-21T09:30:00Z",
   time_zone: "Europe/London",

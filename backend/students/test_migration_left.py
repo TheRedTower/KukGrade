@@ -4,6 +4,7 @@ starts."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date
 
 import pytest
@@ -11,8 +12,16 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
+from kukgrade.testing import migrate_to_latest
+
 BEFORE = [("students", "0001_initial")]
 AFTER = [("students", "0002_left_is_the_archive")]
+
+
+@pytest.fixture(autouse=True)
+def back_to_the_latest_schema() -> Iterator[None]:
+    yield
+    migrate_to_latest()
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)

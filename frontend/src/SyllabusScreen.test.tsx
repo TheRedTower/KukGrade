@@ -65,6 +65,7 @@ const mockRanks: Rank[] = [
     stripe_count: 0,
     next_rank: 2,
     has_syllabus: false,
+    earns_stripes: false,
   },
   {
     id: 2,
@@ -76,6 +77,7 @@ const mockRanks: Rank[] = [
     stripe_count: 1,
     next_rank: 3,
     has_syllabus: true,
+    earns_stripes: false,
   },
   {
     id: 3,
@@ -87,6 +89,7 @@ const mockRanks: Rank[] = [
     stripe_count: 0,
     next_rank: 4,
     has_syllabus: true,
+    earns_stripes: false,
   },
   {
     id: 4,
@@ -98,6 +101,7 @@ const mockRanks: Rank[] = [
     stripe_count: 1,
     next_rank: 5,
     has_syllabus: true,
+    earns_stripes: false,
   },
   {
     id: 5,
@@ -109,6 +113,7 @@ const mockRanks: Rank[] = [
     stripe_count: 0,
     next_rank: 6,
     has_syllabus: true,
+    earns_stripes: false,
   },
   {
     id: 6,
@@ -120,6 +125,7 @@ const mockRanks: Rank[] = [
     stripe_count: 0,
     next_rank: null,
     has_syllabus: true,
+    earns_stripes: false,
   },
 ];
 
@@ -515,6 +521,7 @@ describe("SyllabusScreen", () => {
       stripe_count: 0,
       next_rank: null,
       has_syllabus: false,
+      earns_stripes: false,
     };
     serveSyllabus(
       { YELLOW: mockYellowEffective },

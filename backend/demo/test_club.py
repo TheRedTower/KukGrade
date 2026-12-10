@@ -299,6 +299,8 @@ def test_dbns_show_readiness_below_75_and_no_grading_yet() -> None:
     short = dbns["Lucia"]
     assert (short["stripes"], short["short_of_readiness"]) == (0, True)
     assert short["readiness_percent"] < READINESS_PERCENT
+    # Two stripes from before KukGrade, and no grading here yet.
+    assert dbns["Ines"]["stripes_label"] == "2 stripes"
     assert dbns["Ines"]["readiness_percent"] is None
 
 

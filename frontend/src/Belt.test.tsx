@@ -21,6 +21,7 @@ const blueStripe: Rank = {
   stripe_count: 1,
   next_rank: 5,
   has_syllabus: true,
+  earns_stripes: false,
 };
 
 describe("BeltSwatch", () => {

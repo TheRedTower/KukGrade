@@ -25,6 +25,16 @@ from kukgrade import kept
 # exposes no public type for it.
 
 
+def migrate_to_latest() -> None:
+    """Forward to the newest migration of every app: a migration's own test
+    goes back to before it, and the tests run next on the same worker need
+    every column there is now, not only those its migration made."""
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
+
+
 def page(response: Any) -> dict[str, Any]:
     """Return the full page envelope, asserting its shape."""
     payload: dict[str, Any] = response.json()

@@ -19,6 +19,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
+from accounts.permissions import IMPORT_DATA_PERMISSION, PROMOTE_STUDENT_PERMISSION
 from audit.models import AuditAction
 from audit.recording import changes, record, record_many, student_label
 from gradings.locking import lock_sessions, lock_student
@@ -52,7 +53,52 @@ def _snapshot(student: Student) -> dict[str, Any]:
         "date_of_birth": str(student.date_of_birth or ""),
         "current_rank": student.current_rank.code,
         "status": student.status,
+        "stripes_before": student.stripes_before,
     }
+
+
+STRIPES_BEFORE_REFUSED = (
+    "Only an administrator or the Master can enter stripes from before KukGrade."
+)
+STRIPES_BEFORE_NOT_DBN = "Only a DBN has stripes."
+STRIPES_BEFORE_FIXED = (
+    "These are fixed now: a grading they took as DBN has its final decision, "
+    "and the stripes after it are numbered from them."
+)
+
+
+def may_set_stripes_before(user: User | None) -> bool:
+    """An administrator (who imports) or the Master (who promotes)."""
+    return user is not None and (
+        user.has_perm(IMPORT_DATA_PERMISSION)
+        or user.has_perm(PROMOTE_STUDENT_PERMISSION)
+    )
+
+
+def stripes_before_fixed(student_id: int) -> bool:
+    """Whether a grading the student took as DBN has its final decision: from
+    then on stripes are numbered from the ones before KukGrade."""
+    from gradings.models import CandidateOutcome, GradingCandidate
+
+    return GradingCandidate.objects.filter(
+        student=student_id,
+        from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
+        outcome__status=CandidateOutcome.Status.FINALISED,
+    ).exists()
+
+
+def stripes_before_refusal(
+    count: int, rank: Rank, actor: User | None, student_id: int | None = None
+) -> str | None:
+    """Why `actor` may not give a student `count` stripes from before
+    KukGrade at `rank`, or None."""
+    if not may_set_stripes_before(actor):
+        return STRIPES_BEFORE_REFUSED
+    if count and rank.category != Rank.Category.BLACK_BELT_CANDIDATE:
+        return STRIPES_BEFORE_NOT_DBN
+    if student_id is not None and stripes_before_fixed(student_id):
+        return STRIPES_BEFORE_FIXED
+    return None
 
 
 # What a student event may carry: never a name or a date of birth. The audit log
@@ -104,8 +150,13 @@ def create_student(
     date_of_birth: date,
     current_rank: Rank,
     status: str | None = None,
+    stripes_before: int = 0,
     actor: User | None = None,
 ) -> Student:
+    if stripes_before and (
+        refusal := stripes_before_refusal(stripes_before, current_rank, actor)
+    ):
+        raise ValidationError({"stripes_before": [refusal]})
     lock_wksa_ids(wksa_ids.normalise(wksa_id))
     student = Student.objects.create(
         wksa_id=wksa_id,
@@ -113,6 +164,7 @@ def create_student(
         last_name=last_name,
         date_of_birth=date_of_birth,
         current_rank=current_rank,
+        stripes_before=stripes_before,
         **({"status": status} if status is not None else {}),
     )
     record(
@@ -132,6 +184,7 @@ class NewStudent:
     date_of_birth: date
     current_rank: Rank
     status: str = Student.Status.ACTIVE
+    stripes_before: int = 0
     # (label, value) pairs a file had no field for; blank values are dropped.
     extra_information: tuple[tuple[str, str], ...] = ()
 
@@ -184,11 +237,19 @@ def create_students(
             date_of_birth=new.date_of_birth,
             current_rank=new.current_rank,
             status=new.status,
+            stripes_before=new.stripes_before,
             source_import=source_import,
         )
         for new in new_students
     ]
     errors: dict[str, list[str]] = {}
+    for candidate in candidates:
+        if candidate.stripes_before and (
+            refusal := stripes_before_refusal(
+                candidate.stripes_before, candidate.current_rank, actor
+            )
+        ):
+            errors.setdefault(candidate.wksa_id, []).append(refusal)
     for candidate in candidates:
         # Checked below for all of them at once.
         candidate.previous_ids_checked = True
@@ -249,7 +310,7 @@ def _unsettled_sessions(student_id: int) -> set[int]:
 
 
 def _lock_registration_sessions(student_id: int, needed: bool) -> set[int]:
-    """Lock the sessions a date-of-birth or rank change may touch, before the
+    """Lock the sessions a date-of-birth, rank or stripes change may touch, before the
     student, as every grading write orders its locks (gradings/locking.py)."""
     if not needed:
         return set()
@@ -370,6 +431,7 @@ def update_student(
     date_of_birth: date | None = None,
     current_rank: Rank | None = None,
     status: str | None = None,
+    stripes_before: int | None = None,
     actor: User | None = None,
 ) -> Student:
     # Only `student`'s id is used. The API loaded it before this transaction
@@ -377,9 +439,13 @@ def update_student(
     # saving it as received wrote back every field another edit changed in
     # the meantime. The requested changes go onto the locked row -
     # the same student lock promotion and rank rollback take.
+    # A stripes correction waits for a final decision being made in one of
+    # these sessions, then sees it: decided, they are fixed.
     registered_in = _lock_registration_sessions(
         student.pk,
-        date_of_birth is not None or current_rank is not None,
+        date_of_birth is not None
+        or current_rank is not None
+        or stripes_before is not None,
     )
     locked = lock_student(student.pk)
     if status == Student.Status.LEFT and locked.status != Student.Status.LEFT:
@@ -422,6 +488,25 @@ def update_student(
     if status is not None and status != locked.status:
         locked.status = status
         locked.status_changed_at = timezone.now()
+    if (
+        current_rank is not None
+        and stripes_before is None
+        and locked.stripes_before
+        and current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
+        and not stripes_before_fixed(locked.pk)
+    ):
+        # A rank corrected away from DBN takes the stripes with it: only a
+        # DBN holds them, and the field is offered only for a DBN.
+        locked.stripes_before = 0
+    if stripes_before is not None and stripes_before != locked.stripes_before:
+        _check_registrations_still_in_session(
+            locked.pk, registered_in, "stripes_before"
+        )
+        if refusal := stripes_before_refusal(
+            stripes_before, locked.current_rank, actor, locked.pk
+        ):
+            raise ValidationError({"stripes_before": [refusal]})
+        locked.stripes_before = stripes_before
     # The same normalising clean() that save() runs, so a resent value that
     # only differs by surrounding whitespace still counts as unchanged.
     locked.full_clean()

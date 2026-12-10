@@ -138,9 +138,14 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   ("Recommended: Pass").
 - **DBN stripes.** A DBN grades in-house for stripes: a Pass taken as DBN is a stripe, never a
   promotion (the promotion ledger refuses it), and settles the registration so they can be
-  graded again. The count shows beside their rank; it counts gradings run in KukGrade, as an
-  imported record does not say which rank the student held. Each grading taken as DBN shows how much of the syllabus through JKN
-  they met, with a warning below the 75% a first national testing needs (never a block).
+  graded again. Beside their rank, on the student list and their page, they read as "1 stripe"
+  up to "5 stripes", then "5+ stripes", with how ready they are: the share of the syllabus
+  through JKN met at their latest grading as DBN ("82% ready"), or "No grading yet". Stripes
+  count gradings run in KukGrade, as an imported record does not say which rank the student
+  held. Each grading taken as DBN shows how much of the syllabus through JKN they met, with a
+  warning below the 75% a first national testing needs (never a block). A DBN's grading record
+  PDF names the stripe it made ("Stripe 3, not a promotion") and that share against the 75%;
+  the session summary reads "Stripe 3 · 82%".
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
 - A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
 - A student's rank cannot be edited while they are registered for a grading that has not reached its result: withdraw them first.

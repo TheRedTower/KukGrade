@@ -52,8 +52,8 @@ Want something here, or something that is missing? Open an
 
 ## Planned
 
-- [ ] **Black belt testing** (DBN to JKN, owner 2026-12-09). DBN stripes and the readiness
-      percentage are in place. Still to come: recording national testings (date, place, pass or
+- [ ] **Black belt testing** (DBN to JKN, owner 2026-12-09). DBN stripes (shown to 5, then
+      5+) and the readiness percentage are in place, on screens and PDFs. Still to come: recording national testings (date, place, pass or
       fail); the testing cycle, which starts only at a passed national and counts one test a
       quarter, six to eight for JKN; one tracker per candidate showing the tests counted, the
       latest percentage against its target (75%, then 95% before being put forward, a warning

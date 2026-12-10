@@ -14,7 +14,12 @@ from accounts.testing import grant_permission
 from audit.models import AuditAction, AuditEvent
 from gradings.exports import pdf
 from gradings.exports.summary import NOT_YET
-from gradings.models import CandidateOutcome, GradingCandidate, GradingSession
+from gradings.models import (
+    CandidateAssessmentItem,
+    CandidateOutcome,
+    GradingCandidate,
+    GradingSession,
+)
 from gradings.outcome_services import promote_candidate
 from gradings.services import transition_grading_session
 from gradings.testing import (
@@ -276,4 +281,7 @@ def test_a_dbn_pass_counts_as_a_stripe_unless_it_was_promoted_before() -> None:
 
     passes = printed.split("Passes by rank achieved", 1)[1]
     assert "JKN: 1 A stripe at DBN: 1 Total: 2" in passes
-    assert "A stripe" in printed.split("Passes by rank achieved", 1)[0]
+    items = CandidateAssessmentItem.objects.filter(assessment__candidate=stripe)
+    met = items.filter(result=CandidateAssessmentItem.Result.MET).count()
+    table = printed.split("Passes by rank achieved", 1)[0]
+    assert f"Stripe 1 · {met * 100 // items.count()}%" in table

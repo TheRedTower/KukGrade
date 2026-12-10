@@ -31,7 +31,7 @@ import { useChoices } from "./choices";
 import { ResultBadge, StudentStatusBadge } from "./StatusBadge";
 import "./StudentScreens.css";
 import { formatLongDate, formatMonthYear, formatShortDate } from "./dates";
-import { counted } from "./plural";
+import { DbnStanding } from "./DbnStanding";
 import { CheckIcon, LockIcon } from "./Icons";
 import { Button } from "./Button";
 import { cx } from "./cx";
@@ -250,9 +250,7 @@ export function StudentDetailScreen() {
                 <dt>Current rank</dt>
                 <dd className="cell-rank-highlight item-title">
                   {student.current_rank_name}
-                  {student.stripes !== null ? (
-                    <small className="meta"> · {counted(student.stripes, "stripe", "stripes")}</small>
-                  ) : null}
+                  <DbnStanding student={student} />
                 </dd>
               </div>
 
@@ -336,7 +334,7 @@ export function StudentDetailScreen() {
                         {item.syllabus_met_percent !== null ? (
                           <small className="grading-history-detail meta">
                             {item.syllabus_met_percent}% of the syllabus to {item.testing_for_rank_name}
-                            {item.short_of_readiness ? " · not yet ready for a national testing" : ""}
+                            {item.short_of_readiness ? " · below what a national testing needs" : ""}
                           </small>
                         ) : null}
                       </>

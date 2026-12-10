@@ -18,6 +18,7 @@ import { SearchField } from "./SearchField";
 import { usePagedQuery } from "./usePagedQuery";
 import { useUrlFilters } from "./useUrlFilters";
 import { Button } from "./Button";
+import { DbnStanding } from "./DbnStanding";
 import { counted } from "./plural";
 import { Field } from "./Field";
 import { Select } from "./Select";
@@ -196,9 +197,7 @@ export function StudentsScreen() {
                   render: (student) => (
                     <>
                       {student.current_rank_name || student.current_rank_code}
-                      {student.stripes !== null ? (
-                        <small className="meta"> · {counted(student.stripes, "stripe", "stripes")}</small>
-                      ) : null}
+                      <DbnStanding student={student} />
                     </>
                   ),
                 },

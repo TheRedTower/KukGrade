@@ -109,6 +109,33 @@ def test_finalised_entries_are_kept() -> None:
     _refused(f"DELETE FROM {TABLE} WHERE id = %s", entry.pk)  # noqa: S608
 
 
+def test_a_proposal_never_moves_to_another_outcome_or_proposer() -> None:
+    """An undecided entry cannot be carried onto a recorded decision, nor
+    handed to another instructor: the register a decision rests on only
+    grows by proposing, and only before the decision."""
+    decided = _outcome()
+    _entry(decided, staff("move-kept@example.com", rank=rank("SBN")))
+    finalise_candidate_outcome(decided, PASS, "", "", master("move-m@example.com"))
+    open_one = _outcome()
+    mover = staff("move-me@example.com", rank=rank("JKN"))
+    entry = _entry(open_one, mover)
+    other = staff("move-other@example.com", rank=rank("KSN"))
+
+    _refused(
+        f"UPDATE {TABLE} SET outcome_id = %s WHERE id = %s",  # noqa: S608
+        decided.pk,
+        entry.pk,
+    )
+    _refused(
+        f"UPDATE {TABLE} SET proposed_by_id = %s WHERE id = %s",  # noqa: S608
+        str(other.pk),
+        entry.pk,
+    )
+    entry.refresh_from_db()
+    assert (entry.outcome_id, entry.proposed_by_id) == (open_one.pk, mover.pk)
+    assert decided.proposals.count() == 1
+
+
 def test_entries_before_the_decision_change_freely() -> None:
     outcome = _outcome()
     entry = _entry(outcome, staff("free-entry@example.com", rank=rank("SBN")))

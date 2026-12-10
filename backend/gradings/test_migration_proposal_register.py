@@ -4,6 +4,7 @@ a final decision's included."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -21,6 +22,14 @@ def _with_other_apps_as_now(
     state the old outcomes were saved in."""
     others = [key for key in executor.loader.graph.leaf_nodes() if key[0] != "gradings"]
     return [*others, ("gradings", gradings)]
+
+
+@pytest.fixture(autouse=True)
+def _back_to_latest() -> Iterator[None]:
+    """Each test leaves the database at the latest migrations, as it found it."""
+    yield
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -83,64 +92,58 @@ def test_going_back_keeps_each_outcomes_lead_proposal() -> None:
     executor = MigrationExecutor(connection)
     before = _with_other_apps_as_now(executor, "0009_final_records_kept")
     after = _with_other_apps_as_now(executor, "0010_outcome_proposal_register")
-    try:
-        executor.migrate(before)
-        old = executor.loader.project_state(before).apps
-        rank_model = old.get_model("ranks", "Rank")
-        user_model = old.get_model("accounts", "User")
-        ksn = user_model.objects.create(
-            email="back-ksn@example.com",
-            role="instructor",
-            rank=rank_model.objects.get(code="KSN"),
-        )
-        sbn = user_model.objects.create(
-            email="back-sbn@example.com",
-            role="instructor",
-            rank=rank_model.objects.get(code="SBN"),
-        )
-        proposed_at = timezone.now() - timedelta(days=2)
-        open_one = _outcome(old, "123-4-811", ksn, "KSN", proposed_at)
-        decided = _outcome(old, "123-4-812", ksn, "KSN", proposed_at)
-        old.get_model("gradings", "CandidateOutcome").objects.filter(
-            pk=decided.pk
-        ).update(
-            status="FINALISED",
-            final_outcome="PASS",
-            decided_by=sbn,
-            decided_by_title="SBN",
-            decided_at=timezone.now(),
-        )
+    executor.migrate(before)
+    old = executor.loader.project_state(before).apps
+    rank_model = old.get_model("ranks", "Rank")
+    user_model = old.get_model("accounts", "User")
+    ksn = user_model.objects.create(
+        email="back-ksn@example.com",
+        role="instructor",
+        rank=rank_model.objects.get(code="KSN"),
+    )
+    sbn = user_model.objects.create(
+        email="back-sbn@example.com",
+        role="instructor",
+        rank=rank_model.objects.get(code="SBN"),
+    )
+    proposed_at = timezone.now() - timedelta(days=2)
+    open_one = _outcome(old, "123-4-811", ksn, "KSN", proposed_at)
+    decided = _outcome(old, "123-4-812", ksn, "KSN", proposed_at)
+    old.get_model("gradings", "CandidateOutcome").objects.filter(pk=decided.pk).update(
+        status="FINALISED",
+        final_outcome="PASS",
+        decided_by=sbn,
+        decided_by_title="SBN",
+        decided_at=timezone.now(),
+    )
 
-        executor = MigrationExecutor(connection)
-        executor.migrate(after)
-        new = executor.loader.project_state(after).apps
-        new.get_model("gradings", "OutcomeProposal").objects.create(
-            outcome_id=open_one.pk,
-            proposed_by=new.get_model("accounts", "User").objects.get(pk=sbn.pk),
-            rank=new.get_model("ranks", "Rank").objects.get(code="SBN"),
-            proposed_by_title="SBN",
-            proposed_outcome="FAIL",
-            proposal_notes="Stances.",
-            proposed_at=timezone.now() - timedelta(days=1),
-        )
+    executor = MigrationExecutor(connection)
+    executor.migrate(after)
+    new = executor.loader.project_state(after).apps
+    new.get_model("gradings", "OutcomeProposal").objects.create(
+        outcome_id=open_one.pk,
+        proposed_by=new.get_model("accounts", "User").objects.get(pk=sbn.pk),
+        rank=new.get_model("ranks", "Rank").objects.get(code="SBN"),
+        proposed_by_title="SBN",
+        proposed_outcome="FAIL",
+        proposal_notes="Stances.",
+        proposed_at=timezone.now() - timedelta(days=1),
+    )
 
-        executor = MigrationExecutor(connection)
-        executor.migrate(before)
-        outcomes = executor.loader.project_state(before).apps.get_model(
-            "gradings", "CandidateOutcome"
-        )
-        lead = outcomes.objects.get(pk=open_one.pk)
-        assert (lead.proposed_by_id, lead.proposed_by_title) == (sbn.pk, "SBN")
-        assert (lead.proposed_outcome, lead.proposal_notes) == ("FAIL", "Stances.")
-        kept = outcomes.objects.get(pk=decided.pk)
-        assert (kept.status, kept.proposed_outcome, kept.proposed_by_id) == (
-            "FINALISED",
-            "PASS",
-            ksn.pk,
-        )
-    finally:
-        executor = MigrationExecutor(connection)
-        executor.migrate(after)
+    executor = MigrationExecutor(connection)
+    executor.migrate(before)
+    outcomes = executor.loader.project_state(before).apps.get_model(
+        "gradings", "CandidateOutcome"
+    )
+    lead = outcomes.objects.get(pk=open_one.pk)
+    assert (lead.proposed_by_id, lead.proposed_by_title) == (sbn.pk, "SBN")
+    assert (lead.proposed_outcome, lead.proposal_notes) == ("FAIL", "Stances.")
+    kept = outcomes.objects.get(pk=decided.pk)
+    assert (kept.status, kept.proposed_outcome, kept.proposed_by_id) == (
+        "FINALISED",
+        "PASS",
+        ksn.pk,
+    )
 
 
 def _outcome(

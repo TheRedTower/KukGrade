@@ -994,8 +994,12 @@ class OutcomeProposal(KeptModel):
     class Meta:
         ordering = REGISTER_ORDER
         # Once the decision is recorded, no entry changes, goes or is added.
+        # An entry never moves to another outcome or proposer: otherwise an
+        # undecided one could be carried onto a recorded decision.
         triggers = kept_once_decided(
-            to_candidate=("outcome", "candidate"), added_to=True
+            to_candidate=("outcome", "candidate"),
+            always=("outcome", "proposed_by"),
+            added_to=True,
         )
         constraints = [
             models.UniqueConstraint(

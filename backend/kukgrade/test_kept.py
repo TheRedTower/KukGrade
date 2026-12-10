@@ -174,7 +174,7 @@ def _sql(statement: str, *params: int | str, check_now: bool = False) -> None:
             cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
 
 
-def _refused(statement: str, *params: int) -> None:
+def _refused(statement: str, *params: int | str) -> None:
     # Refused, the savepoint rolls back, the checks' timing with it.
     with pytest.raises(DatabaseError, match="kept|pgtrigger"):
         _sql(statement, *params, check_now=True)

@@ -17,10 +17,10 @@ from gradings.models import (
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
+    OutcomeProposal,
 )
 from gradings.outcome_services import (
     finalise_candidate_outcome,
-    propose_candidate_outcome,
     propose_for_candidate,
 )
 from gradings.read_models import candidate_assessment_summary
@@ -64,8 +64,8 @@ def test_the_first_proposal_opens_the_outcome_record() -> None:
     assert outcome.candidate == built
     assert outcome.assessment == generated
     assert outcome.status == CandidateOutcome.Status.PROPOSED
-    assert outcome.proposed_outcome == CandidateOutcome.Outcome.PASS
-    assert outcome.proposed_by == proposer
+    [entry] = outcome.proposals.all()
+    assert (entry.proposed_outcome, entry.proposed_by) == (PASS, proposer)
     assert outcome.final_outcome is None
 
 
@@ -104,9 +104,6 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=built,
                     assessment=generated,
                     status=CandidateOutcome.Status.PROPOSED,
-                    proposed_outcome=CandidateOutcome.Outcome.PASS,
-                    proposed_by=creator,
-                    proposed_at=timezone.now(),
                 ),
             ],
         )
@@ -119,9 +116,6 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=other_built,
                     assessment=generated,
                     status=CandidateOutcome.Status.PROPOSED,
-                    proposed_outcome=CandidateOutcome.Outcome.PASS,
-                    proposed_by=creator,
-                    proposed_at=timezone.now(),
                 ),
             ],
         )
@@ -144,14 +138,12 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
     proposer = user("outcome-db-proposer@example.com")
     now = timezone.now()
     with pytest.raises(IntegrityError), transaction.atomic():
-        CandidateOutcome.objects.bulk_create(
+        OutcomeProposal.objects.bulk_create(
             [
-                CandidateOutcome(
-                    candidate=locked_completed_candidate()[0],
-                    assessment=locked_completed_candidate()[1],
-                    status=CandidateOutcome.Status.PROPOSED,
-                    proposed_outcome="INVALID",
+                OutcomeProposal(
+                    outcome=outcome,
                     proposed_by=proposer,
+                    proposed_outcome="INVALID",
                     proposed_at=now,
                 ),
             ],
@@ -165,9 +157,6 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=locked_completed_candidate()[0],
                     assessment=locked_completed_candidate()[1],
                     status=CandidateOutcome.Status.FINALISED,
-                    proposed_outcome=CandidateOutcome.Outcome.PASS,
-                    proposed_by=proposer,
-                    proposed_at=now,
                     final_outcome="INVALID",
                     decided_by=decision_maker,
                     decided_at=now,
@@ -182,9 +171,6 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=locked_completed_candidate()[0],
                     assessment=locked_completed_candidate()[1],
                     status=CandidateOutcome.Status.FINALISED,
-                    proposed_outcome=CandidateOutcome.Outcome.CONDITIONAL,
-                    proposed_by=proposer,
-                    proposed_at=now,
                     final_outcome=CandidateOutcome.Outcome.CONDITIONAL,
                     decided_by=decision_maker,
                     decided_at=now,
@@ -200,9 +186,6 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=locked_completed_candidate()[0],
                     assessment=locked_completed_candidate()[1],
                     status=CandidateOutcome.Status.FINALISED,
-                    proposed_outcome=CandidateOutcome.Outcome.PASS,
-                    proposed_by=proposer,
-                    proposed_at=now,
                     final_outcome=CandidateOutcome.Outcome.PASS,
                     decided_by=decision_maker,
                     decided_at=now,
@@ -218,9 +201,7 @@ def test_candidate_outcome_database_constraints_are_enforced() -> None:
                     candidate=locked_completed_candidate()[0],
                     assessment=locked_completed_candidate()[1],
                     status=CandidateOutcome.Status.PROPOSED,
-                    proposed_outcome=CandidateOutcome.Outcome.PASS,
-                    proposed_by=proposer,
-                    proposed_at=None,
+                    final_outcome=CandidateOutcome.Outcome.PASS,
                 ),
             ],
         )
@@ -298,28 +279,23 @@ def test_proposal_workflow_allows_revision_and_blocks_finalised_reproposal() -> 
         "Initial proposal",
         proposer,
     )
-    first_timestamp = proposed.proposed_at
-    revised = propose_candidate_outcome(
-        proposed,
+    first_timestamp = proposed.proposals.get().proposed_at
+    revised = propose_for_candidate(
+        built,
         CandidateOutcome.Outcome.FAIL,
         "Revised proposal",
-        user("proposal-reviser@example.com"),
+        proposer,
     )
 
     assert revised.status == CandidateOutcome.Status.PROPOSED
-    assert revised.proposed_outcome == CandidateOutcome.Outcome.FAIL
-    assert revised.proposal_notes == "Revised proposal"
-    assert revised.proposed_at is not None
-    assert first_timestamp is not None and revised.proposed_at >= first_timestamp
+    entry = revised.proposals.get()
+    assert entry.proposed_outcome == CandidateOutcome.Outcome.FAIL
+    assert entry.proposal_notes == "Revised proposal"
+    assert entry.proposed_at >= first_timestamp
     assert revised.final_outcome is None
 
     with pytest.raises(ValidationError):
-        propose_candidate_outcome(
-            revised,
-            "INVALID",
-            "",
-            user("proposal-invalid@example.com"),
-        )
+        propose_for_candidate(built, "INVALID", "", proposer)
 
     finalised = finalise_candidate_outcome(
         revised,
@@ -328,9 +304,10 @@ def test_proposal_workflow_allows_revision_and_blocks_finalised_reproposal() -> 
         "",
         master("proposal-master@example.com"),
     )
+    assert finalised.status == CandidateOutcome.Status.FINALISED
     with pytest.raises(ValidationError):
-        propose_candidate_outcome(
-            finalised,
+        propose_for_candidate(
+            built,
             CandidateOutcome.Outcome.PASS,
             "Too late",
             user("proposal-too-late@example.com"),
@@ -505,9 +482,10 @@ def test_a_bulk_delete_still_removes_undecided_outcomes() -> None:
         user("bulk-proposer@example.com"),
     )
 
-    deleted, _ = CandidateOutcome.objects.filter(pk=undecided.pk).delete()
+    _total, deleted = CandidateOutcome.objects.filter(pk=undecided.pk).delete()
 
-    assert deleted == 1
+    # With its register.
+    assert deleted == {"gradings.CandidateOutcome": 1, "gradings.OutcomeProposal": 1}
 
 
 def test_a_final_decision_cannot_be_changed_by_a_direct_save() -> None:
@@ -525,8 +503,7 @@ def test_a_final_decision_cannot_be_changed_by_a_direct_save() -> None:
     assert outcome.final_outcome == CandidateOutcome.Outcome.PASS
 
 
-@pytest.mark.parametrize("field", ["decided_by_title", "proposed_by_title"])
-def test_who_decided_and_proposed_stay_as_they_were_titled(field: str) -> None:
+def test_who_decided_and_proposed_stay_as_they_were_titled() -> None:
     built, _generated = locked_completed_candidate()
     proposer = user("titled-proposer@example.com", rank=rank("JKN"))
     decider = master("titled-master@example.com")
@@ -534,15 +511,19 @@ def test_who_decided_and_proposed_stay_as_they_were_titled(field: str) -> None:
     decider.save(update_fields=["rank"])
     proposal = propose_for_candidate(built, PASS, "", proposer)
     outcome = finalise_candidate_outcome(proposal, PASS, "", "", decider)
-    assert (outcome.proposed_by_title, outcome.decided_by_title) == ("JKN", "KSN")
-    before = getattr(outcome, field)
-    setattr(outcome, field, "")
+    entry = outcome.proposals.get()
+    assert (entry.proposed_by_title, outcome.decided_by_title) == ("JKN", "KSN")
 
+    outcome.decided_by_title = ""
     with pytest.raises(ValidationError, match="A final decision cannot be changed."):
         outcome.save()
+    entry.proposed_by_title = ""
+    with pytest.raises(ValidationError, match="cannot be changed once the decision"):
+        entry.save()
 
     outcome.refresh_from_db()
-    assert getattr(outcome, field) == before
+    entry.refresh_from_db()
+    assert (entry.proposed_by_title, outcome.decided_by_title) == ("JKN", "KSN")
 
 
 def test_finalising_is_the_services_alone_and_needs_authority() -> None:
@@ -760,7 +741,8 @@ def test_candidate_outcome_api_workflow() -> None:
     # A second proposal revises the same record rather than opening another.
     assert revised_response.json()["id"] == outcome_id
     assert [response.status_code for response in retired] == [404, 404]
-    assert propose_response.json()["proposed_by_name"] == name_of(actor)
+    assert propose_response.json()["my_proposal"]["proposed_by_name"] == name_of(actor)
+    assert len(revised_response.json()["proposals"]) == 1
     assert forbidden_finalise.status_code == 403
     assert finalise_response.status_code == 200
     assert finalise_response.json()["decided_by_name"] == name_of(master_user)
@@ -781,7 +763,7 @@ def test_proposing_for_a_candidate_opens_the_record_once_and_then_revises_it() -
 
     assert first.pk == second.pk
     assert CandidateOutcome.objects.filter(candidate=built).count() == 1
-    assert second.proposed_outcome == CandidateOutcome.Outcome.FAIL
+    assert second.proposals.get().proposed_outcome == CandidateOutcome.Outcome.FAIL
 
 
 def test_a_proposal_cannot_be_revised_once_the_session_is_cancelled() -> None:
@@ -800,8 +782,7 @@ def test_a_proposal_cannot_be_revised_once_the_session_is_cancelled() -> None:
     with pytest.raises(ValidationError, match="only be proposed in locked sessions"):
         propose_for_candidate(built, "FAIL", "", user("n04-reviser@example.com"))
 
-    proposed.refresh_from_db()
-    assert proposed.proposed_outcome == "PASS"
+    assert [entry.proposed_outcome for entry in proposed.proposals.all()] == ["PASS"]
 
 
 def test_proposing_for_a_candidate_who_cannot_have_an_outcome_is_refused() -> None:

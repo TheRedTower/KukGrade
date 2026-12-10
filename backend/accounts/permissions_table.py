@@ -13,6 +13,7 @@ from accounts.groups import (
     ADMINISTRATOR_GRANTS,
     ADMINISTRATOR_GROUP,
     GROUP_PERMISSIONS,
+    INSTRUCTOR_GRANTS,
     INSTRUCTOR_GROUP,
     ROLE_GRANTS,
     SHARED_GRANTS,
@@ -57,7 +58,10 @@ def rows() -> list[tuple[str, str, str, str]]:
         AUTHORITY_PERMISSIONS[key] in AUDIT_LOG_GRANTS for key in MASTER_AUTHORITY_KEYS
     )
     return [
-        *((grant.words, *ticks(grant), "") for grant in SHARED_GRANTS),
+        *(
+            (grant.words, *ticks(grant), "")
+            for grant in SHARED_GRANTS + INSTRUCTOR_GRANTS
+        ),
         *(
             (f"**{AUTHORITY_WORDS[key][0]}** (`{key}`)", "", "", TICK)
             for key in MASTER_AUTHORITY_KEYS

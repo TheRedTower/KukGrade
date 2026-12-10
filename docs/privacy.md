@@ -21,7 +21,7 @@ outcomes are all personal data, so the permanent audit log is kept free of perso
   that one was written or changed ("Notes: Changed", "Note given: Yes"), by whom and when.
   The words live only on the record, which is kept with the student's grading history. A
   record holds its current text, and what is final is frozen with the decision; an earlier
-  wording, and the notes of a proposal discarded by a withdrawal after lock, are not kept.
+  wording, and the notes of the proposals discarded by a withdrawal after lock or by deleting an assessment or a session, are not kept (the event lists who proposed what).
   `audit.recording.record()` refuses an event whose details carry any of these fields.
 
 A user-management event names the account as every record names a person ("Authority

@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from audit.details import HIDDEN, LABELS, RankNames, event_details
-from audit.models import AuditAction, AuditEvent
+from audit.models import AuditAction, AuditEntity, AuditEvent
 from gradings.assessment_services import update_candidate_assessment_item
 from gradings.models import CandidateAssessmentItem, GradingCandidate, GradingSession
 from gradings.outcome_services import promote_candidate
@@ -83,9 +83,9 @@ def test_a_decision_and_a_promotion_name_outcomes_ranks_and_dates() -> None:
     promote_candidate(outcome, promoter("details-promoter@example.com"))
 
     assert as_dict(details(AuditAction.OUTCOME_FINALISED)) == {
-        "Proposed outcome": "Pass",
+        "Proposals": "Pass",
         "Final decision": "Pass",
-        "Overrode the proposal": "No",
+        "Overrode every proposal": "No",
     }
     assert as_dict(details(AuditAction.PROMOTION_RECORDED)) == {
         "From": "White",
@@ -211,3 +211,66 @@ def test_no_detail_shows_a_stored_code() -> None:
 
     assert shown
     assert not re.search(r"\b[A-Z]+_[A-Z_]+\b|\b[a-z]+_[a-z_]+\b", shown)
+
+
+def test_old_proposal_events_still_read() -> None:
+    # Written before the proposal register, in its single-proposal shape.
+    withdrawn = AuditEvent(
+        action=AuditAction.CANDIDATE_WITHDRAWN,
+        entity_type=AuditEntity.GRADING_CANDIDATE,
+        metadata={
+            "reason": "INJURY",
+            "discarded_proposal": {
+                "status": "PROPOSED",
+                "proposed_outcome": "PASS",
+                "proposed_by": "1",
+            },
+        },
+    )
+    proposed = AuditEvent(
+        action=AuditAction.OUTCOME_PROPOSED,
+        entity_type=AuditEntity.CANDIDATE_OUTCOME,
+        metadata={
+            "before": {"proposed_outcome": "PASS", "proposed_by": "1"},
+            "after": {"proposed_outcome": "FAIL", "proposed_by": "2"},
+        },
+    )
+    ranks = RankNames.read()
+
+    assert as_dict(event_details(withdrawn, ranks)) == {
+        "Reason": "Injured during grading",
+        "Proposal discarded": "Pass",
+    }
+    assert as_dict(event_details(proposed, ranks)) == {
+        "Proposed outcome": "Pass to Fail",
+    }
+
+
+def test_the_register_reads_as_outcomes_in_order() -> None:
+    finalised = AuditEvent(
+        action=AuditAction.OUTCOME_FINALISED,
+        entity_type=AuditEntity.CANDIDATE_OUTCOME,
+        metadata={
+            "proposals": [
+                {"proposed_by": "1", "outcome": "PASS"},
+                {"proposed_by": "2", "outcome": "FAIL"},
+            ],
+            "final_outcome": "PASS",
+            "overrode_proposal": False,
+        },
+    )
+    withdrawn = AuditEvent(
+        action=AuditAction.CANDIDATE_WITHDRAWN,
+        entity_type=AuditEntity.GRADING_CANDIDATE,
+        metadata={"discarded_proposals": [{"proposed_by": "1", "outcome": "FAIL"}]},
+    )
+    ranks = RankNames.read()
+
+    assert as_dict(event_details(finalised, ranks)) == {
+        "Proposals": "Pass, Fail",
+        "Final decision": "Pass",
+        "Overrode every proposal": "No",
+    }
+    assert as_dict(event_details(withdrawn, ranks)) == {
+        "Proposals discarded": "Fail",
+    }

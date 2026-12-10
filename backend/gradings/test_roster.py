@@ -47,7 +47,12 @@ def test_a_candidate_with_no_assessment_is_offered_preparing_one() -> None:
     built = candidate(session=grading_session(status=GradingSession.Status.OPEN))
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.PREPARE_ASSESSMENT
     )
 
@@ -57,20 +62,35 @@ def test_the_next_action_follows_the_assessment_through_marking() -> None:
     prepared = assessment(candidate=built)
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.START_ASSESSMENT
     )
 
     start_assessment(prepared)
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.CONTINUE_ASSESSMENT
     )
 
     complete_assessment(prepared)
     # Completed in a session that is still open: the record can be looked at.
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.VIEW_ASSESSMENT
     )
 
@@ -79,12 +99,29 @@ def test_a_completed_candidate_in_a_locked_session_is_offered_proposing() -> Non
     built, _generated = locked_completed_candidate()
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=True,
+            has_own_entry=False,
+        )
         == CandidateNextAction.PROPOSE_OUTCOME
+    )
+    # Someone who may not propose (an administrator) looks at the record.
+    assert (
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
+        == CandidateNextAction.VIEW_ASSESSMENT
     )
 
 
-def test_a_proposal_is_reviewed_by_the_master_and_looked_at_by_others() -> None:
+def test_a_proposal_is_reviewed_by_the_master_and_joined_or_looked_at_by_others() -> (
+    None
+):
     built, _generated = locked_completed_candidate()
     propose_for_candidate(
         built,
@@ -94,13 +131,37 @@ def test_a_proposal_is_reviewed_by_the_master_and_looked_at_by_others() -> None:
     )
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=True)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.REVIEW_DECISION
     )
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=False)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=False,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.REVIEW_PROPOSAL
     )
+    # Another instructor joins the register; one who has, reviews it.
+    for has_own_entry, expected in (
+        (False, CandidateNextAction.PROPOSE_OUTCOME),
+        (True, CandidateNextAction.REVIEW_PROPOSAL),
+    ):
+        assert (
+            candidate_next_action(
+                refreshed(built),
+                can_make_final_decision=False,
+                may_propose=True,
+                has_own_entry=has_own_entry,
+            )
+            == expected
+        )
 
 
 @pytest.mark.parametrize(
@@ -126,7 +187,12 @@ def test_a_final_decision_leads_to_the_ledger_or_the_record(
     )
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=True)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == expected
     )
 
@@ -139,7 +205,12 @@ def test_a_withdrawn_candidate_is_offered_nothing() -> None:
     )
 
     assert (
-        candidate_next_action(refreshed(built), can_make_final_decision=True)
+        candidate_next_action(
+            refreshed(built),
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.NONE
     )
 
@@ -158,7 +229,12 @@ def test_a_cancelled_session_offers_only_what_was_recorded() -> None:
     )
 
     assert (
-        candidate_next_action(refreshed(proposed), can_make_final_decision=True)
+        candidate_next_action(
+            refreshed(proposed),
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.VIEW_ASSESSMENT
     )
     # A registration with nothing prepared, as a session cancelled while open has.
@@ -167,7 +243,12 @@ def test_a_cancelled_session_offers_only_what_was_recorded() -> None:
         status=GradingSession.Status.CANCELLED
     )
     assert (
-        candidate_next_action(refreshed(unprepared), can_make_final_decision=True)
+        candidate_next_action(
+            refreshed(unprepared),
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.NONE
     )
 
@@ -234,7 +315,8 @@ def test_the_viewers_authority_shapes_the_next_action() -> None:
     [seen_by_instructor] = results(instructor.get(url))
     [seen_by_master] = results(decider.get(url))
 
-    assert seen_by_instructor["next_action"] == CandidateNextAction.REVIEW_PROPOSAL
+    # The instructor has not proposed yet, so they are offered their own.
+    assert seen_by_instructor["next_action"] == CandidateNextAction.PROPOSE_OUTCOME
     assert seen_by_master["next_action"] == CandidateNextAction.REVIEW_DECISION
 
 

@@ -398,8 +398,6 @@ CANDIDATE_STUDENT_FIXED_MESSAGE = (
 OTHER_WITHDRAWAL_NOTE_MESSAGE = "Say what the other reason is."
 # Said by both a model's clean() and the service that checks the same rule
 # first, so the two refusals cannot drift apart.
-PROPOSED_OUTCOME_MESSAGE = "Proposed outcome is required."
-PROPOSAL_ATTRIBUTION_MESSAGE = "Proposal attribution is required."
 CONDITIONS_REQUIRED_MESSAGE = (
     "Conditional requirements are required for conditional outcomes."
 )
@@ -750,11 +748,6 @@ OUTCOME_DECISION_FIELDS: tuple[str, ...] = (
     "candidate_id",
     "assessment_id",
     "status",
-    "proposed_outcome",
-    "proposed_by_id",
-    "proposed_by_title",
-    "proposed_at",
-    "proposal_notes",
     "final_outcome",
     "decided_by_id",
     "decided_by_title",
@@ -768,9 +761,9 @@ class CandidateOutcome(KeptModel):
     if TYPE_CHECKING:
         candidate_id: int
         assessment_id: int
-        proposed_by_id: int | None
         decided_by_id: int | None
         promotion: Promotion
+        proposals: OutcomeProposalQuerySet
 
     Outcome = GradingOutcome
 
@@ -786,23 +779,8 @@ class CandidateOutcome(KeptModel):
         on_delete=models.PROTECT,
         related_name="outcome",
     )
-    proposed_outcome = models.CharField(  # noqa: DJ001
-        max_length=32,
-        choices=Outcome.choices,
-        null=True,
-        blank=True,
-    )
-    proposed_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.PROTECT,
-        related_name="proposed_candidate_outcomes",
-        null=True,
-        blank=True,
-    )
-    # The rank (or "administrator") proposed by held then (accounts.people).
-    proposed_by_title = models.CharField(max_length=100, blank=True, editable=False)
-    proposed_at = models.DateTimeField(null=True, blank=True)
-    proposal_notes = models.TextField(blank=True)
+    # Each instructor's proposal is their own entry (OutcomeProposal); the
+    # outcome holds the decision. PROPOSED means it has at least one entry.
     final_outcome = models.CharField(  # noqa: DJ001
         max_length=32,
         choices=Outcome.choices,
@@ -833,18 +811,14 @@ class CandidateOutcome(KeptModel):
 
     class Meta:
         ordering = candidate_order("candidate__")
-        # A final decision never changes or goes, in the database too; a
-        # proposal is free to.
+        # A final decision never changes or goes, in the database too; an
+        # outcome still being proposed is free to.
         triggers = kept_triggers(
             kept_rows=pgtrigger.Q(old__status=CandidateOutcomeStatus.FINALISED),
             fields=OUTCOME_DECISION_FIELDS,
         )
         indexes = [
             models.Index(fields=["status"], name="cand_outcome_status_idx"),
-            models.Index(
-                fields=["proposed_outcome"],
-                name="cand_outcome_proposed_idx",
-            ),
             models.Index(fields=["final_outcome"], name="cand_outcome_final_idx"),
             models.Index(fields=["decided_at"], name="cand_outcome_decided_idx"),
         ]
@@ -864,11 +838,6 @@ class CandidateOutcome(KeptModel):
                 name="candidate_outcome_status_valid",
             ),
             models.CheckConstraint(
-                condition=Q(proposed_outcome__isnull=True)
-                | Q(proposed_outcome__in=GradingOutcome.values),
-                name="candidate_outcome_proposed_valid",
-            ),
-            models.CheckConstraint(
                 condition=Q(final_outcome__isnull=True)
                 | Q(final_outcome__in=GradingOutcome.values),
                 name="candidate_outcome_final_valid",
@@ -877,9 +846,6 @@ class CandidateOutcome(KeptModel):
                 condition=(
                     Q(
                         status=CandidateOutcomeStatus.PROPOSED,
-                        proposed_outcome__isnull=False,
-                        proposed_by__isnull=False,
-                        proposed_at__isnull=False,
                         final_outcome__isnull=True,
                         decided_by__isnull=True,
                         decided_at__isnull=True,
@@ -887,13 +853,9 @@ class CandidateOutcome(KeptModel):
                     )
                     | Q(
                         status=CandidateOutcomeStatus.FINALISED,
-                        proposed_outcome__isnull=False,
-                        proposed_by__isnull=False,
-                        proposed_at__isnull=False,
                         final_outcome__isnull=False,
                         decided_by__isnull=False,
                         decided_at__isnull=False,
-                        decided_at__gte=F("proposed_at"),
                     )
                 ),
                 name="candidate_outcome_status_fields_valid",
@@ -929,7 +891,6 @@ class CandidateOutcome(KeptModel):
 
     def clean(self) -> None:
         super().clean()
-        self.proposal_notes = (self.proposal_notes or "").strip()
         self.decision_notes = (self.decision_notes or "").strip()
         self.conditional_requirements = (self.conditional_requirements or "").strip()
 
@@ -953,33 +914,16 @@ class CandidateOutcome(KeptModel):
         ):
             errors["status"] = [self.change_refused]
 
-        if self.status == self.Status.PROPOSED:
-            if self.proposed_outcome is None:
-                errors["proposed_outcome"] = [PROPOSED_OUTCOME_MESSAGE]
-            if self.proposed_by_id is None or self.proposed_at is None:
-                errors["proposed_by"] = [PROPOSAL_ATTRIBUTION_MESSAGE]
-            if self.final_outcome is not None:
-                errors["final_outcome"] = [
-                    "Proposed outcomes cannot have final decision fields.",
-                ]
+        if self.status == self.Status.PROPOSED and self.final_outcome is not None:
+            errors["final_outcome"] = [
+                "Proposed outcomes cannot have final decision fields.",
+            ]
         if self.status == self.Status.FINALISED:
-            if self.proposed_outcome is None:
-                errors["proposed_outcome"] = [PROPOSED_OUTCOME_MESSAGE]
-            if self.proposed_by_id is None or self.proposed_at is None:
-                errors["proposed_by"] = [PROPOSAL_ATTRIBUTION_MESSAGE]
             if self.final_outcome is None:
                 errors["final_outcome"] = ["Final outcome is required."]
             if self.decided_by_id is None or self.decided_at is None:
                 errors["decided_by"] = [
                     "Final decision attribution is required.",
-                ]
-            if (
-                self.proposed_at is not None
-                and self.decided_at is not None
-                and self.decided_at < self.proposed_at
-            ):
-                errors["decided_at"] = [
-                    "Decision timestamp cannot be before proposal timestamp.",
                 ]
 
         if self.final_outcome == self.Outcome.CONDITIONAL:
@@ -990,6 +934,100 @@ class CandidateOutcome(KeptModel):
 
         if errors:
             raise ValidationError(errors)
+
+
+# Most senior rank first, an entry with no rank last; within a rank, the
+# entry first proposed first (revising keeps its place). The server's order
+# only: every screen shows the register as served.
+REGISTER_ORDER = (F("rank__order").desc(nulls_last=True), "created_at", "pk")
+
+
+class OutcomeProposalQuerySet(KeptQuerySet["OutcomeProposal"]):
+    def in_register_order(self) -> OutcomeProposalQuerySet:
+        return self.order_by(*REGISTER_ORDER)
+
+
+class OutcomeProposal(KeptModel):
+    """One instructor's proposal for a candidate's outcome. Nobody's entry
+    replaces another's: each instructor revises only their own, and the
+    Master sees them all (owner, 2026-12-10)."""
+
+    if TYPE_CHECKING:
+        outcome_id: int
+        proposed_by_id: int
+        rank_id: int | None
+
+    outcome = models.ForeignKey(
+        CandidateOutcome,
+        on_delete=models.CASCADE,
+        related_name="proposals",
+    )
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="outcome_proposals",
+    )
+    # The rank proposed by held when they last proposed, which orders the
+    # register; none for an administrator's entry from before the register.
+    rank = models.ForeignKey(
+        Rank,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    # The rank (or "administrator") proposed by held then (accounts.people).
+    proposed_by_title = models.CharField(max_length=100, blank=True, editable=False)
+    proposed_outcome = models.CharField(max_length=32, choices=GradingOutcome)
+    proposal_notes = models.TextField(blank=True)
+    # First proposed (its place in the register) and last revised.
+    created_at = models.DateTimeField(auto_now_add=True)
+    proposed_at = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = OutcomeProposalQuerySet.as_manager()
+
+    refusal_field = "proposed_outcome"
+    change_refused = "A proposal cannot be changed once the decision is recorded."
+    delete_refused = "A proposal cannot be removed once the decision is recorded."
+
+    class Meta:
+        ordering = REGISTER_ORDER
+        # Once the decision is recorded, no entry changes, goes or is added.
+        triggers = kept_once_decided(
+            to_candidate=("outcome", "candidate"), added_to=True
+        )
+        constraints = [
+            models.UniqueConstraint(
+                fields=["outcome", "proposed_by"],
+                name="outcome_proposal_one_each",
+            ),
+            models.CheckConstraint(
+                condition=Q(proposed_outcome__in=GradingOutcome.values),
+                name="outcome_proposal_outcome_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Proposal for {self.outcome}"
+
+    @classmethod
+    def kept_rows(cls) -> Q:
+        return Q(outcome__status=CandidateOutcomeStatus.FINALISED)
+
+    def is_kept(self) -> bool:
+        return CandidateOutcome.objects.filter(
+            pk=self.outcome_id, status=CandidateOutcomeStatus.FINALISED
+        ).exists()
+
+    def check_before_save(self) -> None:
+        if not self._state.adding and self.is_kept():
+            raise self.refusal(self.change_refused)
+        super().check_before_save()
+
+    def clean(self) -> None:
+        super().clean()
+        self.proposal_notes = (self.proposal_notes or "").strip()
 
 
 class StagedDecision(models.Model):

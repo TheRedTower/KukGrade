@@ -40,6 +40,7 @@ from gradings.models import (
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
+    OutcomeProposal,
 )
 from gradings.read_models import (
     READINESS_PERCENT,
@@ -88,11 +89,15 @@ def _candidates() -> QuerySet[GradingCandidate]:
         "from_rank",
         "testing_for_rank",
         "assessment__generated_by",
-        "outcome__proposed_by",
         "outcome__decided_by",
         "promotion__to_rank",
     ).prefetch_related(
-        Prefetch("assessment__items", queryset=items.order_by("position", "pk"))
+        Prefetch("assessment__items", queryset=items.order_by("position", "pk")),
+        # In register order, the model's: most senior rank first.
+        Prefetch(
+            "outcome__proposals",
+            queryset=OutcomeProposal.objects.select_related("proposed_by"),
+        ),
     )
 
 
@@ -276,21 +281,21 @@ def _outcome_rows(
             rows.append(("Decision note", outcome.decision_notes))
     else:
         rows.append(("Final decision", "No final decision recorded"))
-    if outcome is not None and outcome.proposed_outcome:
-        proposer = named(outcome.proposed_by, outcome.proposed_by_title)
+    proposals = outcome.proposals.all() if outcome is not None else []
+    for entry in proposals:
         rows.append(
             (
                 "Proposal",
                 _who_when(
-                    outcome.get_proposed_outcome_display(),
-                    outcome.proposed_at,
-                    proposer,
+                    entry.get_proposed_outcome_display(),
+                    entry.proposed_at,
+                    named(entry.proposed_by, entry.proposed_by_title),
                 ),
             )
         )
-        if outcome.proposal_notes:
-            rows.append(("Proposal note", outcome.proposal_notes))
-    else:
+        if entry.proposal_notes:
+            rows.append(("Proposal note", entry.proposal_notes))
+    if not proposals:
         rows.append(("Proposal", "No proposal recorded"))
     readiness = grading_readiness(candidate)
     if readiness is not None:

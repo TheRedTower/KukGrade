@@ -22,6 +22,7 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     LegacyGradingRecord,
+    OutcomeProposal,
     Promotion,
 )
 from gradings.outcome_services import promote_candidate
@@ -200,15 +201,22 @@ def test_a_final_decision_is_kept_and_a_proposal_is_not() -> None:
 
     proposal = propose_for_candidate(undecided, "PASS", "", user("kept-p@example.com"))
     table = CandidateOutcome._meta.db_table
+    entries = OutcomeProposal._meta.db_table
+    [decided_entry] = decided.proposals.all()
+    [open_entry] = proposal.proposals.all()
 
     _refused(f"UPDATE {table} SET decision_notes = 'x' WHERE id = %s", decided.pk)  # noqa: S608
     # Who decided and who proposed, as they were titled then.
-    for column in ("decided_by_title", "proposed_by_title"):
-        _refused(f"UPDATE {table} SET {column} = 'x' WHERE id = %s", decided.pk)  # noqa: S608
+    _refused(f"UPDATE {table} SET decided_by_title = 'x' WHERE id = %s", decided.pk)  # noqa: S608
+    _refused(
+        f"UPDATE {entries} SET proposed_by_title = 'x' WHERE id = %s",  # noqa: S608
+        decided_entry.pk,
+    )
     _refused(f"DELETE FROM {table} WHERE id = %s", decided.pk)  # noqa: S608
     # What is not the decision itself may change.
     _sql(f"UPDATE {table} SET updated_at = now() WHERE id = %s", decided.pk)  # noqa: S608
-    _sql(f"UPDATE {table} SET proposal_notes = 'y' WHERE id = %s", proposal.pk)  # noqa: S608
+    _sql(f"UPDATE {entries} SET proposal_notes = 'y' WHERE id = %s", open_entry.pk)  # noqa: S608
+    _sql(f"DELETE FROM {entries} WHERE id = %s", open_entry.pk)  # noqa: S608
     _sql(f"DELETE FROM {table} WHERE id = %s", proposal.pk)  # noqa: S608
 
 

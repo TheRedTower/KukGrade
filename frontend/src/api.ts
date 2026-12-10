@@ -24,6 +24,8 @@ export type CandidateAssessment = components["schemas"]["CandidateAssessment"];
 export type CandidateAssessmentItem = components["schemas"]["CandidateAssessmentItem"];
 export type CandidateAssessmentItemResult = components["schemas"]["ResultEnum"];
 export type CandidateOutcome = components["schemas"]["CandidateOutcome"];
+/** One instructor's proposal in a candidate's register. */
+export type OutcomeProposal = components["schemas"]["OutcomeProposal"];
 export type KeptStagedDecision = Schemas["KeptStagedDecision"];
 export type CandidateOutcomeOutcome = components["schemas"]["CandidateOutcomeOutcomeEnum"];
 export type Promotion = components["schemas"]["Promotion"];

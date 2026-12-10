@@ -45,7 +45,8 @@ cd ../frontend && npm ci
 5. Run the checks with `make check` (CI runs the same ones; it needs the local
    PostgreSQL from `make db`). `make setup` installs the commit hooks, which
    catch formatting and lint on each commit. Every check is listed in
-   [docs/development.md](docs/development.md#checks).
+   [docs/development.md](docs/development.md#checks). Review the change against the
+   [review checklist](docs/development.md#review-checklist).
 
 6. Open a pull request against `dev` (never `prod`, which only receives what
    `dev` has proved; see [Releasing](docs/development.md#releasing)) and fill in

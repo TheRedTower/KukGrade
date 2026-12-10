@@ -28,7 +28,7 @@ Read the docs named, then use the skills (Claude Code skills; another agent foll
 | API request or response | [api](docs/api.md), `backend/schema.yml` | declare it in the backend, then `make types` |
 | Model or migration | [architecture](docs/architecture.md) "History is reproducible" | `superpowers:test-driven-development` |
 | Screen, style or wording | [architecture](docs/architecture.md) "Frontend", [development](docs/development.md) layout rules | `frontend-design:frontend-design`, `design:ux-copy`, `design:accessibility-review`; `run` to see it |
-| Before opening a PR | [CONTRIBUTING](CONTRIBUTING.md) | `superpowers:verification-before-completion`, `simplify`, then `code-review` (high) and `pr-review-toolkit:review-pr` on the final diff |
+| Before opening a PR | [CONTRIBUTING](CONTRIBUTING.md) | `superpowers:verification-before-completion`, `simplify`, then `code-review` rounds until one finds nothing, the last at high effort or on a stronger model; Codex reviews the PR |
 | Change touching sign-in, permissions, uploads, imports, the audit log or personal data | [SECURITY](SECURITY.md), [privacy](docs/privacy.md) | add `claude-security:claude-security` (scan this branch's changes) before the PR |
 | Full audit, security review or code health check | `work/audits/CONTEXT.md` (owner's machine) | `ponytail:ponytail-audit`, `claude-security:claude-security` (whole codebase), `engineering:tech-debt`, `design-skills:accessibility-audit`; `claude-security:attack-surface-analysis` only when the owner asks |
 | Release | [development](docs/development.md) "Releasing", [installation](docs/installation.md) | `engineering:deploy-checklist` |
@@ -54,4 +54,4 @@ Each line is the rule; the link holds its detail.
 
 ## Done
 
-The behaviour works, `make check` passes, and the final message lists the files changed, the commands run and the risks left.
+Done is a traced checklist: every item in the task's spec, design or mock-up names the file and line that builds it and the test that proves it, or is marked missing. The behaviour works in the running app (`run`), `make check` passes, and the final message gives that checklist, the files changed, the commands run and the risks left.

@@ -265,7 +265,8 @@ code {
      .eyebrow--muted (on its own) when it only labels.
    - .item-title: the name a row, tile or card is about.
    - .subtext: a sentence under a heading or beside a control.
-   - .meta: a detail on a line, such as a time, a count or who did it.
+   - .meta: a detail on a line, such as a time, a count or who did it;
+     .meta--warning on a detail that warns.
    - .menu-link: a place to go in a menu, a rail or a row of tabs, the size
      of a button's words; `.active` (NavLink) marks where you are. */
 .eyebrow,
@@ -299,6 +300,10 @@ code {
 .meta {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+}
+
+.meta--warning {
+  color: var(--color-warning);
 }
 
 .dialog__eyebrow {

@@ -13,6 +13,7 @@ from collections import Counter
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db.models import Prefetch
 from django.utils import timezone
 from reportlab.lib.units import mm
 from reportlab.platypus import Flowable, Paragraph, Table, TableStyle
@@ -23,11 +24,13 @@ from audit.models import AuditAction
 from gradings.exports import pdf
 from gradings.exports.making import Exported, audit_export, made_by, snapshot
 from gradings.models import (
+    CandidateAssessment,
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
     candidate_order,
 )
+from gradings.read_models import grading_readiness, stripe_name, with_overall_counts
 from ranks.models import Rank
 
 KIND = "Grading summary"
@@ -52,7 +55,19 @@ def export_summary(session: GradingSession, actor: User) -> Exported:
         candidates = list(
             GradingCandidate.objects.filter(session=current)
             .select_related(
-                "student", "from_rank", "testing_for_rank", "outcome", "promotion"
+                "session",
+                "student",
+                "from_rank",
+                "testing_for_rank",
+                "outcome",
+                "promotion",
+            )
+            # Counted in the database: a stripe's percentage needs only them.
+            .prefetch_related(
+                Prefetch(
+                    "assessment",
+                    queryset=with_overall_counts(CandidateAssessment.objects.all()),
+                )
             )
             .order_by(*candidate_order())
         )
@@ -160,7 +175,11 @@ def _promoted(candidate: GradingCandidate) -> str:
     if final is None:
         return "—"
     if final == CandidateOutcome.Outcome.PASS:
-        return "A stripe" if candidate.is_stripe_grading else "Not promoted yet"
+        if not candidate.is_stripe_grading:
+            return "Not promoted yet"
+        readiness = grading_readiness(candidate)
+        stripe = stripe_name(candidate)
+        return stripe if readiness is None else f"{stripe} · {readiness}%"
     return "Not promoted"
 
 

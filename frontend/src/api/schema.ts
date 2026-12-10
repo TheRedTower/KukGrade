@@ -4057,8 +4057,14 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
-            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
             readonly stripes: number | null;
+            /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
+            readonly stripes_label: string | null;
+            /** @description The share of the syllabus through JKN a DBN met at their latest finalised grading taken as DBN, as a whole percentage. Null when the student is not DBN, has no such grading yet, or the account cannot see grading outcomes. */
+            readonly readiness_percent: number | null;
+            /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
+            readonly short_of_readiness: boolean;
             /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
             readonly can_be_deleted: boolean;
             readonly age_band_display: string;
@@ -4110,8 +4116,14 @@ export interface components {
             /** @description The rank the student would be graded for next: their next active rank, when its syllabus is recorded. Null when there is none. */
             readonly next_rank: number | null;
             readonly next_rank_name: string | null;
-            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
+            /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN or the account cannot see grading outcomes. */
             readonly stripes: number | null;
+            /** @description The stripes as every screen shows them: "1 stripe" to "5 stripes", then "5+ stripes". Null as stripes is. */
+            readonly stripes_label: string | null;
+            /** @description The share of the syllabus through JKN a DBN met at their latest finalised grading taken as DBN, as a whole percentage. Null when the student is not DBN, has no such grading yet, or the account cannot see grading outcomes. */
+            readonly readiness_percent: number | null;
+            /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
+            readonly short_of_readiness: boolean;
             /**
              * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
              *

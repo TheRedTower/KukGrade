@@ -10,6 +10,8 @@ from django.db.models import (
     Case,
     CharField,
     Count,
+    F,
+    IntegerField,
     OuterRef,
     Prefetch,
     Q,
@@ -18,7 +20,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, NullIf
 
 from gradings.assessment_services import assessment_can_complete, holds_final_decision
 from gradings.models import (
@@ -188,22 +190,96 @@ def with_next_rank(students: QuerySet[Student]) -> QuerySet[Student]:
 READINESS_PERCENT = 75
 
 
+# Stripes are counted exactly, but read "5+" past this (owner, 2026-12-10).
+SHOWN_STRIPES = 5
+
+# A passed grading taken as DBN: a stripe, never a promotion. A DBN pass
+# promoted before stripes existed stays counted as its rank, as the summary
+# counts it.
+_STRIPE = Q(
+    from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
+    outcome__status=CandidateOutcome.Status.FINALISED,
+    outcome__final_outcome=CandidateOutcome.Outcome.PASS,
+    promotion__isnull=True,
+)
+
+
+def stripes_label(count: int) -> str:
+    """How a DBN's stripes read on every screen: "1 stripe" to "5 stripes",
+    then "5+ stripes"."""
+    if count == 0:
+        return "No stripes yet"
+    if count > SHOWN_STRIPES:
+        return f"{SHOWN_STRIPES}+ stripes"
+    return "1 stripe" if count == 1 else f"{count} stripes"
+
+
+def stripe_name(candidate: GradingCandidate) -> str:
+    """The stripe a passed grading taken as DBN made, as the PDFs name it:
+    "Stripe 3", or "Stripe 5+" past five. Counted in the order the stripes
+    were decided, so a pass recorded later for an earlier date never
+    renumbers a stripe already awarded."""
+    decided = candidate.outcome.decided_at
+    # shortcut: one query per passed DBN on a PDF; a grading holds a handful,
+    # annotate the candidates if one ever holds dozens.
+    number = (
+        GradingCandidate.objects.filter(_STRIPE, student=candidate.student_id)
+        .filter(
+            Q(outcome__decided_at__lt=decided)
+            | Q(outcome__decided_at=decided, pk__lte=candidate.pk)
+        )
+        .count()
+    )
+    return f"Stripe {SHOWN_STRIPES}+" if number > SHOWN_STRIPES else f"Stripe {number}"
+
+
+def met_percent(met: int, total: int) -> int | None:
+    """The share of a grading's items met, rounded down; None with none."""
+    return met * 100 // total if total else None
+
+
+def short_of_readiness(percent: int | None) -> bool:
+    """Under READINESS_PERCENT: a warning, never a block."""
+    return percent is not None and percent < READINESS_PERCENT
+
+
 def with_stripes(students: QuerySet[Student]) -> QuerySet[Student]:
     """Annotate `stripes`: the passed gradings each student took as DBN - a
     stripe each, never a promotion."""
     passes = (
-        GradingCandidate.objects.filter(
-            student=OuterRef("pk"),
-            from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
-            outcome__status=CandidateOutcome.Status.FINALISED,
-            outcome__final_outcome=CandidateOutcome.Outcome.PASS,
-        )
+        GradingCandidate.objects.filter(_STRIPE, student=OuterRef("pk"))
         .order_by()
         .values("student")
         .annotate(count=Count("pk"))
         .values("count")
     )
     return students.annotate(stripes=Coalesce(Subquery(passes), 0))
+
+
+def with_readiness(students: QuerySet[Student]) -> QuerySet[Student]:
+    """Annotate `readiness`: the share of the syllabus met at each student's
+    latest finalised grading taken as DBN - the grading history's latest
+    `syllabus_met_percent`, worked out in the database for the list. Null
+    with no such grading."""
+    latest = (
+        GradingCandidate.objects.filter(
+            student=OuterRef("pk"),
+            from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
+            outcome__status=CandidateOutcome.Status.FINALISED,
+        )
+        .annotate(
+            items_total=Count("assessment__items"),
+            items_met=Count(
+                "assessment__items",
+                filter=Q(assessment__items__result=CandidateAssessmentItem.Result.MET),
+            ),
+        )
+        .order_by("-session__grading_date", "-pk")
+        # Whole numbers, so the database rounds down as met_percent does; no
+        # items reads as no percentage, as in the history.
+        .values(percent=F("items_met") * 100 / NullIf(F("items_total"), 0))[:1]
+    )
+    return students.annotate(readiness=Subquery(latest, output_field=IntegerField()))
 
 
 class OverallAssessmentSummary(TypedDict):
@@ -310,10 +386,8 @@ def unified_student_grading_history(student: Student) -> StudentGradingHistory:
         session = outcome.candidate.session
         testing_for_rank = outcome.candidate.testing_for_rank
         percent = (
-            outcome.items_met * 100 // outcome.items_total  # type: ignore[attr-defined]
-            if outcome.candidate.from_rank.category
-            == Rank.Category.BLACK_BELT_CANDIDATE
-            and outcome.items_total  # type: ignore[attr-defined]
+            met_percent(outcome.items_met, outcome.items_total)  # type: ignore[attr-defined]
+            if outcome.candidate.is_stripe_grading
             else None
         )
         native_item: GradingHistoryItem = {
@@ -336,7 +410,7 @@ def unified_student_grading_history(student: Student) -> StudentGradingHistory:
             "session_id": session.pk,
             "candidate_id": outcome.candidate.pk,
             "syllabus_met_percent": percent,
-            "short_of_readiness": percent is not None and percent < READINESS_PERCENT,
+            "short_of_readiness": short_of_readiness(percent),
         }
         dated_items.append((session.grading_date, native_item))
 
@@ -462,6 +536,16 @@ def assessment_overall(assessment: CandidateAssessment) -> OverallAssessmentSumm
             },
         )
     return _summary_from_tally(sum(_category_tallies(assessment).values(), Counter()))
+
+
+def grading_readiness(candidate: GradingCandidate) -> int | None:
+    """The share of the syllabus met at a grading taken as DBN, as the
+    grading history reads it; None for any other grading."""
+    assessment = getattr(candidate, "assessment", None)
+    if not candidate.is_stripe_grading or assessment is None:
+        return None
+    overall = assessment_overall(assessment)
+    return met_percent(overall["met"], overall["total"])
 
 
 def _category_tallies(assessment: CandidateAssessment) -> dict[str, Counter[str]]:

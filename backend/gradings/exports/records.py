@@ -41,7 +41,14 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
 )
-from gradings.read_models import assessment_overall, item_remarks
+from gradings.read_models import (
+    READINESS_PERCENT,
+    assessment_overall,
+    grading_readiness,
+    item_remarks,
+    short_of_readiness,
+    stripe_name,
+)
 from syllabus.models import CORE_CATEGORIES, age_band_description
 
 NOT_SEALED = "Their assessment is not sealed yet."
@@ -76,6 +83,7 @@ def _candidates() -> QuerySet[GradingCandidate]:
         *item_remarks()
     )
     return GradingCandidate.objects.select_related(
+        "session",
         "student",
         "from_rank",
         "testing_for_rank",
@@ -284,9 +292,19 @@ def _outcome_rows(
             rows.append(("Proposal note", outcome.proposal_notes))
     else:
         rows.append(("Proposal", "No proposal recorded"))
+    readiness = grading_readiness(candidate)
+    if readiness is not None:
+        rows.append(("Readiness", _readiness(readiness)))
     if shows_promotion:
         rows.append(("Promotion", _promotion(candidate, outcome)))
     return rows
+
+
+def _readiness(percent: int) -> str:
+    met = f"{percent}% of the syllabus through JKN met"
+    if short_of_readiness(percent):
+        return f"{met} · below the {READINESS_PERCENT}% a national testing needs"
+    return f"{met} · {READINESS_PERCENT}% needed for a first national testing"
 
 
 def _withdrawal(candidate: GradingCandidate) -> str:
@@ -308,7 +326,7 @@ def _promotion(candidate: GradingCandidate, outcome: CandidateOutcome | None) ->
         return f"{promotion.to_rank.name}, from {pdf.day(promotion.effective_date)}"
     if outcome is not None and outcome.final_outcome == CandidateOutcome.Outcome.PASS:
         if candidate.is_stripe_grading:
-            return "A stripe, not a promotion"
+            return f"{stripe_name(candidate)}, not a promotion"
         return "Not promoted yet"
     return "Not promoted"
 

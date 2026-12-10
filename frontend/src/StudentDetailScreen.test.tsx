@@ -52,6 +52,9 @@ const student = {
   next_rank: null,
   next_rank_name: null,
   stripes: null,
+  stripes_label: null,
+  readiness_percent: null,
+  short_of_readiness: false,
   can_be_deleted: false,
   age_band_display: "9-12",
   created_at: "2025-01-01T00:00:00Z",
@@ -240,6 +243,9 @@ describe("StudentDetailScreen grading readiness", () => {
       next_rank: null,
       next_rank_name: null,
       stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
     });
 
     renderScreen();
@@ -257,6 +263,9 @@ describe("StudentDetailScreen grading readiness", () => {
       next_rank: null,
       next_rank_name: null,
       stripes: null,
+      stripes_label: null,
+      readiness_percent: null,
+      short_of_readiness: false,
     });
 
     renderScreen();
@@ -342,7 +351,14 @@ describe("StudentDetailScreen grading history", () => {
   });
 
   it("shows a DBN's stripes and how much of the syllabus each grading met", async () => {
-    mockGetStudent.mockReset().mockResolvedValue({ ...student, current_rank_name: "DBN", stripes: 3 });
+    mockGetStudent.mockReset().mockResolvedValue({
+      ...student,
+      current_rank_name: "DBN",
+      stripes: 3,
+      stripes_label: "3 stripes",
+      readiness_percent: 68,
+      short_of_readiness: true,
+    });
     mockGetStudentRankHistory.mockReset().mockResolvedValue(rankHistory);
     mockGetStudentGradingHistory.mockReset().mockResolvedValue({
       items: [
@@ -375,6 +391,7 @@ describe("StudentDetailScreen grading history", () => {
     renderScreen();
 
     expect(await screen.findByText(/3 stripes/)).toBeVisible();
-    expect(screen.getByText(/68% of the syllabus to JKN · not yet ready for a national testing/)).toBeVisible();
+    expect(screen.getByText("68% ready · below what a national testing needs")).toHaveClass("meta--warning");
+    expect(screen.getByText(/68% of the syllabus to JKN · below what a national testing needs/)).toBeVisible();
   });
 });

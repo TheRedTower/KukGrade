@@ -12,6 +12,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from accounts.models import User
+from accounts.testing import grant_permission
 from gradings.models import (
     STRIPE_NOT_PROMOTED_MESSAGE,
     CandidateAssessmentItem,
@@ -20,7 +21,12 @@ from gradings.models import (
     GradingSession,
 )
 from gradings.outcome_services import promote_candidate
-from gradings.read_models import CandidateNextAction, candidate_next_action
+from gradings.read_models import (
+    CandidateNextAction,
+    candidate_next_action,
+    stripe_name,
+    stripes_label,
+)
 from gradings.services import transition_grading_session
 from gradings.testing import (
     assessment,
@@ -88,10 +94,94 @@ def test_each_passed_dbn_grading_is_a_stripe_beside_their_name() -> None:
     assert dbn.current_rank.code == "DAHN_BO"  # a stripe never promotes
 
 
+@pytest.mark.parametrize(
+    ("count", "label"),
+    [
+        (0, "No stripes yet"),
+        (1, "1 stripe"),
+        (2, "2 stripes"),
+        (5, "5 stripes"),
+        (6, "5+ stripes"),
+        (11, "5+ stripes"),
+    ],
+)
+def test_stripes_read_up_to_five_then_five_plus(count: int, label: str) -> None:
+    assert stripes_label(count) == label
+
+
+def test_a_pass_recorded_later_for_an_earlier_date_never_renumbers_a_stripe() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    june = dbn_grading(dbn, on=date(2026, 6, 1))
+    march = dbn_grading(dbn, on=date(2026, 3, 1))
+
+    assert stripe_name(june) == "Stripe 1"
+    assert stripe_name(march) == "Stripe 2"
+
+
+def test_a_dbn_shows_their_stripes_and_readiness_on_the_list_and_their_page() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    dbn_grading(dbn, on=date(2026, 3, 1), met_share=1.0)
+    dbn_grading(dbn, on=date(2026, 6, 1), met_share=0.5)
+
+    latest = viewer_get(f"/api/students/{dbn.pk}/grading-history/")["items"][0]
+    listed = viewer_get(f"/api/students/?search={dbn.wksa_id}")["results"][0]
+    page = viewer_get(f"/api/students/{dbn.pk}/")
+    for shown in (listed, page):
+        assert shown["stripes_label"] == "2 stripes"
+        # The latest grading taken as DBN, as the grading history reads it.
+        assert shown["readiness_percent"] == latest["syllabus_met_percent"]
+        assert shown["short_of_readiness"] is True
+
+
+def test_stripes_and_readiness_are_shown_only_to_those_who_may_see_outcomes() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    dbn_grading(dbn)
+    account = user("students-only@example.com")
+    account.groups.clear()
+    account = grant_permission(account, "students.view_student")
+
+    page = client_for(account).get(f"/api/students/{dbn.pk}/").json()
+    listed = client_for(account).get(f"/api/students/?search={dbn.wksa_id}")
+    for shown in (page, listed.json()["results"][0]):
+        assert shown["stripes"] is None
+        assert shown["stripes_label"] is None
+        assert shown["readiness_percent"] is None
+        assert shown["short_of_readiness"] is False
+
+
+def test_saving_a_dbn_answers_with_their_stripes_and_readiness() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    dbn_grading(dbn, met_share=0.5)
+    editor = user("stripe-editor@example.com")
+
+    saved = client_for(editor).patch(
+        f"/api/students/{dbn.pk}/", {"first_name": "Morgan"}, format="json"
+    )
+
+    assert saved.status_code == 200, saved.content
+    latest = viewer_get(f"/api/students/{dbn.pk}/grading-history/")["items"][0]
+    assert saved.json()["stripes_label"] == "1 stripe"
+    assert saved.json()["readiness_percent"] == latest["syllabus_met_percent"]
+    assert saved.json()["short_of_readiness"] is True
+
+
+def test_a_dbn_with_no_grading_yet_has_no_readiness() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+
+    page = viewer_get(f"/api/students/{dbn.pk}/")
+    assert page["stripes_label"] == "No stripes yet"
+    assert page["readiness_percent"] is None
+    assert page["short_of_readiness"] is False
+
+
 def test_a_student_below_dbn_has_no_stripe_count() -> None:
     red = student(current_rank=rank("RED"))
 
-    assert viewer_get(f"/api/students/{red.pk}/")["stripes"] is None
+    page = viewer_get(f"/api/students/{red.pk}/")
+    assert page["stripes"] is None
+    assert page["stripes_label"] is None
+    assert page["readiness_percent"] is None
+    assert page["short_of_readiness"] is False
 
 
 def test_a_dbn_grading_shows_the_share_of_the_syllabus_met() -> None:

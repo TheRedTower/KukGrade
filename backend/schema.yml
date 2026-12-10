@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KukGrade API
-  version: 0.4.0
+  version: 0.4.1
   description: Grading management API for Kuk Sool Won instructors and administrators.
 paths:
   /api/about/:
@@ -8631,7 +8631,27 @@ components:
           nullable: true
           readOnly: true
           description: 'The stripes a DBN has earned: their passed gradings taken
-            as DBN. Null when the student is not DBN.'
+            as DBN. Null when the student is not DBN or the account cannot see grading
+            outcomes.'
+        stripes_label:
+          type: string
+          nullable: true
+          readOnly: true
+          description: 'The stripes as every screen shows them: "1 stripe" to "5 stripes",
+            then "5+ stripes". Null as stripes is.'
+        readiness_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: The share of the syllabus through JKN a DBN met at their latest
+            finalised grading taken as DBN, as a whole percentage. Null when the student
+            is not DBN, has no such grading yet, or the account cannot see grading
+            outcomes.
+        short_of_readiness:
+          type: boolean
+          readOnly: true
+          description: Whether that share is less than a first national testing needs.
+            A warning, never a block.
         can_be_deleted:
           type: boolean
           readOnly: true
@@ -8661,9 +8681,12 @@ components:
       - next_rank
       - next_rank_name
       - previous_wksa_ids
+      - readiness_percent
+      - short_of_readiness
       - status_changed_at
       - status_display
       - stripes
+      - stripes_label
       - wksa_id
       - wksa_id_can_change
     StudentExtraInfo:
@@ -8765,7 +8788,27 @@ components:
           nullable: true
           readOnly: true
           description: 'The stripes a DBN has earned: their passed gradings taken
-            as DBN. Null when the student is not DBN.'
+            as DBN. Null when the student is not DBN or the account cannot see grading
+            outcomes.'
+        stripes_label:
+          type: string
+          nullable: true
+          readOnly: true
+          description: 'The stripes as every screen shows them: "1 stripe" to "5 stripes",
+            then "5+ stripes". Null as stripes is.'
+        readiness_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: The share of the syllabus through JKN a DBN met at their latest
+            finalised grading taken as DBN, as a whole percentage. Null when the student
+            is not DBN, has no such grading yet, or the account cannot see grading
+            outcomes.
+        short_of_readiness:
+          type: boolean
+          readOnly: true
+          description: Whether that share is less than a first national testing needs.
+            A warning, never a block.
         age_band:
           allOf:
           - $ref: '#/components/schemas/AgeBandEnum'
@@ -8801,9 +8844,12 @@ components:
       - last_name
       - next_rank
       - next_rank_name
+      - readiness_percent
+      - short_of_readiness
       - status
       - status_display
       - stripes
+      - stripes_label
       - wksa_id
     StudentRankHistory:
       type: object

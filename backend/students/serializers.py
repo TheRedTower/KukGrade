@@ -5,7 +5,7 @@ from typing import Any, cast
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from accounts.permissions import DELETE_STUDENT_PERMISSION
+from accounts.permissions import DELETE_STUDENT_PERMISSION, VIEW_OUTCOME_PERMISSION
 from gradings.models import (
     CandidateOutcome,
     LegacyAttendance,
@@ -19,7 +19,10 @@ from gradings.read_models import (
     GradingStage,
     StudentGradingHistory,
     StudentRankTimeline,
+    short_of_readiness,
+    stripes_label,
     with_next_rank,
+    with_readiness,
     with_stripes,
 )
 from kukgrade.serializers import ModelSerializer
@@ -182,26 +185,71 @@ class NextRankFields(serializers.Serializer):
 
 
 class StripeFields(serializers.Serializer):
-    """A DBN's stripes: each passed grading taken as DBN
-    (gradings.read_models.with_stripes). Null for any other rank."""
+    """A DBN's stripes and readiness (gradings.read_models.with_stripes,
+    with_readiness). Null for any other rank."""
 
     stripes = serializers.SerializerMethodField(
         help_text=(
             "The stripes a DBN has earned: their passed gradings taken as DBN. "
-            "Null when the student is not DBN."
+            "Null when the student is not DBN or the account cannot see "
+            "grading outcomes."
+        ),
+    )
+    stripes_label = serializers.SerializerMethodField(
+        help_text=(
+            'The stripes as every screen shows them: "1 stripe" to "5 stripes", '
+            'then "5+ stripes". Null as stripes is.'
+        ),
+    )
+    readiness_percent = serializers.SerializerMethodField(
+        help_text=(
+            "The share of the syllabus through JKN a DBN met at their latest "
+            "finalised grading taken as DBN, as a whole percentage. Null when "
+            "the student is not DBN, has no such grading yet, or the account "
+            "cannot see grading outcomes."
+        ),
+    )
+    short_of_readiness = serializers.SerializerMethodField(
+        help_text=(
+            "Whether that share is less than a first national testing needs. "
+            "A warning, never a block."
         ),
     )
 
-    def get_stripes(self, obj: Student) -> int | None:
+    def _dbn(self, obj: Student) -> Student | None:
         if obj.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE:
             return None
-        # A record just saved was not loaded through the annotated queryset.
-        loaded = (
-            obj
-            if hasattr(obj, "stripes")
-            else with_stripes(Student.objects.filter(pk=obj.pk)).get()
-        )
-        return int(loaded.stripes)  # type: ignore[attr-defined]
+        # Stripes and readiness are read from grading results, so only for
+        # those who may see them, as the grading history is.
+        request = self.context.get("request")
+        if request is None or not request.user.has_perm(VIEW_OUTCOME_PERMISSION):
+            return None
+        if not hasattr(obj, "readiness"):
+            # A record just saved was not loaded through the annotated queryset.
+            fresh = with_readiness(
+                with_stripes(Student.objects.filter(pk=obj.pk))
+            ).get()
+            for name in ("stripes", "readiness"):
+                setattr(obj, name, getattr(fresh, name))
+        return obj
+
+    def get_stripes(self, obj: Student) -> int | None:
+        dbn = self._dbn(obj)
+        return None if dbn is None else int(dbn.stripes)  # type: ignore[attr-defined]
+
+    def get_stripes_label(self, obj: Student) -> str | None:
+        dbn = self._dbn(obj)
+        return None if dbn is None else stripes_label(dbn.stripes)  # type: ignore[attr-defined]
+
+    def get_readiness_percent(self, obj: Student) -> int | None:
+        dbn = self._dbn(obj)
+        if dbn is None:
+            return None
+        readiness: int | None = dbn.readiness  # type: ignore[attr-defined]
+        return readiness
+
+    def get_short_of_readiness(self, obj: Student) -> bool:
+        return short_of_readiness(self.get_readiness_percent(obj))
 
 
 class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
@@ -261,6 +309,9 @@ class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Studen
             "next_rank",
             "next_rank_name",
             "stripes",
+            "stripes_label",
+            "readiness_percent",
+            "short_of_readiness",
             "age_band",
             "age_band_display",
             "current_grading",
@@ -361,6 +412,9 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "next_rank",
             "next_rank_name",
             "stripes",
+            "stripes_label",
+            "readiness_percent",
+            "short_of_readiness",
             "can_be_deleted",
             "age_band_display",
             "created_at",

@@ -399,10 +399,12 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
         min_value=0,
         max_value=99,
         required=False,
+        allow_null=True,
         help_text=(
             "Stripes a DBN earned before KukGrade, counted in `stripes`. Set by "
             "an administrator or the Master until a grading they took as DBN "
-            "has its final decision."
+            "has its final decision. Null to an account that cannot see "
+            "grading outcomes, as `stripes` is."
         ),
     )
     can_set_stripes_before = serializers.SerializerMethodField(
@@ -456,6 +458,13 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user
         return user.has_perm(DELETE_STUDENT_PERMISSION) and not student_has_history(obj)
+
+    def to_representation(self, instance: Student) -> dict[str, Any]:
+        data = super().to_representation(instance)
+        # Read from the grading results' side, so hidden as `stripes` is.
+        if not self.context["request"].user.has_perm(VIEW_OUTCOME_PERMISSION):
+            data["stripes_before"] = None
+        return data
 
     def get_can_set_stripes_before(self, obj: Student) -> bool:
         return (

@@ -8029,9 +8029,11 @@ components:
           type: integer
           maximum: 99
           minimum: 0
+          nullable: true
           description: Stripes a DBN earned before KukGrade, counted in `stripes`.
             Set by an administrator or the Master until a grading they took as DBN
-            has its final decision.
+            has its final decision. Null to an account that cannot see grading outcomes,
+            as `stripes` is.
     PatchedUserAuthorityRequest:
       type: object
       description: |-
@@ -8670,9 +8672,11 @@ components:
           type: integer
           maximum: 99
           minimum: 0
+          nullable: true
           description: Stripes a DBN earned before KukGrade, counted in `stripes`.
             Set by an administrator or the Master until a grading they took as DBN
-            has its final decision.
+            has its final decision. Null to an account that cannot see grading outcomes,
+            as `stripes` is.
         can_set_stripes_before:
           type: boolean
           readOnly: true
@@ -8924,9 +8928,11 @@ components:
           type: integer
           maximum: 99
           minimum: 0
+          nullable: true
           description: Stripes a DBN earned before KukGrade, counted in `stripes`.
             Set by an administrator or the Master until a grading they took as DBN
-            has its final decision.
+            has its final decision. Null to an account that cannot see grading outcomes,
+            as `stripes` is.
       required:
       - current_rank
       - date_of_birth

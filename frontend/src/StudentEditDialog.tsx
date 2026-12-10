@@ -28,7 +28,7 @@ export function StudentEditDialog({
     last_name: student.last_name,
     date_of_birth: student.date_of_birth,
   });
-  const [stripesBefore, setStripesBefore] = useState(String(student.stripes_before));
+  const [stripesBefore, setStripesBefore] = useState(String(student.stripes_before ?? 0));
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -53,7 +53,7 @@ export function StudentEditDialog({
       last_name: details.last_name.trim(),
       date_of_birth: details.date_of_birth,
       // Sent only when changed: once fixed, the server refuses any change.
-      ...(student.can_set_stripes_before && stripesBefore !== String(student.stripes_before)
+      ...(student.can_set_stripes_before && stripesBefore !== String(student.stripes_before ?? 0)
         ? { stripes_before: stripesBefore === "" ? 0 : Number(stripesBefore) }
         : {}),
     });

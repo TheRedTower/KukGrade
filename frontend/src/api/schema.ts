@@ -3782,8 +3782,8 @@ export interface components {
             date_of_birth?: string;
             current_rank?: number;
             status?: components["schemas"]["StudentStatusEnum"];
-            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
-            stripes_before?: number;
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. Null to an account that cannot see grading outcomes, as `stripes` is. */
+            stripes_before?: number | null;
         };
         /**
          * @description PATCH /api/users/{id}/authority/.
@@ -4069,8 +4069,8 @@ export interface components {
             readonly readiness_percent: number | null;
             /** @description Whether that share is less than a first national testing needs. A warning, never a block. */
             readonly short_of_readiness: boolean;
-            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
-            stripes_before?: number;
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. Null to an account that cannot see grading outcomes, as `stripes` is. */
+            stripes_before?: number | null;
             /** @description Whether the viewer may change stripes_before now: they may set it, the student is DBN, and no grading they took as DBN has its final decision yet. */
             readonly can_set_stripes_before: boolean;
             /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
@@ -4166,8 +4166,8 @@ export interface components {
             date_of_birth: string;
             current_rank: number;
             status?: components["schemas"]["StudentStatusEnum"];
-            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. */
-            stripes_before?: number;
+            /** @description Stripes a DBN earned before KukGrade, counted in `stripes`. Set by an administrator or the Master until a grading they took as DBN has its final decision. Null to an account that cannot see grading outcomes, as `stripes` is. */
+            stripes_before?: number | null;
         };
         /**
          * @description One of a set of choices, as every list of them is served: the value

@@ -12,6 +12,7 @@ import pytest
 from django.core.exceptions import ValidationError
 
 from accounts.models import User
+from accounts.testing import grant_permission
 from audit.models import AuditAction, AuditEvent
 from gradings.models import CandidateOutcome
 from gradings.read_models import stripe_name
@@ -196,3 +197,16 @@ def test_many_students_at_once_are_refused_stripes_as_one_is(
 
     assert refusal in refused.value.message_dict["123-4-950"]
     assert not Student.objects.filter(wksa_id="123-4-950").exists()
+
+
+def test_an_account_that_cannot_see_outcomes_never_sees_them() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    assert set_before(master(), dbn, 3).status_code == 200
+    account = user("stripes-students-only@example.com")
+    account.groups.clear()
+    account = grant_permission(account, "students.view_student")
+
+    page = client_for(account).get(f"/api/students/{dbn.pk}/").json()
+
+    assert page["stripes"] is None
+    assert page["stripes_before"] is None

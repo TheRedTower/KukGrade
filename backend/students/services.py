@@ -310,7 +310,7 @@ def _unsettled_sessions(student_id: int) -> set[int]:
 
 
 def _lock_registration_sessions(student_id: int, needed: bool) -> set[int]:
-    """Lock the sessions a date-of-birth or rank change may touch, before the
+    """Lock the sessions a date-of-birth, rank or stripes change may touch, before the
     student, as every grading write orders its locks (gradings/locking.py)."""
     if not needed:
         return set()
@@ -439,9 +439,13 @@ def update_student(
     # saving it as received wrote back every field another edit changed in
     # the meantime. The requested changes go onto the locked row -
     # the same student lock promotion and rank rollback take.
+    # A stripes correction waits for a final decision being made in one of
+    # these sessions, then sees it: decided, they are fixed.
     registered_in = _lock_registration_sessions(
         student.pk,
-        date_of_birth is not None or current_rank is not None,
+        date_of_birth is not None
+        or current_rank is not None
+        or stripes_before is not None,
     )
     locked = lock_student(student.pk)
     if status == Student.Status.LEFT and locked.status != Student.Status.LEFT:
@@ -495,6 +499,9 @@ def update_student(
         # DBN holds them, and the field is offered only for a DBN.
         locked.stripes_before = 0
     if stripes_before is not None and stripes_before != locked.stripes_before:
+        _check_registrations_still_in_session(
+            locked.pk, registered_in, "stripes_before"
+        )
         if refusal := stripes_before_refusal(
             stripes_before, locked.current_rank, actor, locked.pk
         ):

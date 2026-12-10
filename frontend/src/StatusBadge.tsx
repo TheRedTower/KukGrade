@@ -111,17 +111,38 @@ export function ResultBadge({
   );
 }
 
-/** A candidate's outcome: proposed by an instructor, or finalised by the Master. */
+/** Said beside the register when its proposals name more than one outcome. */
+export function DisagreeBadge({ children = "Instructors disagree" }: { children?: string }) {
+  return (
+    <Badge tone="warning" icon={<WarningIcon size={13} />}>
+      {children}
+    </Badge>
+  );
+}
+
+/**
+ * A candidate's outcome: proposed by an instructor, or finalised by the Master.
+ * While it is open, a register whose proposals differ is flagged.
+ */
 export function OutcomeBadge({ outcome }: { outcome?: CandidateOutcome | null }) {
   if (!outcome) return <Badge tone="neutral">Not proposed</Badge>;
   const finalised = outcome.status === "FINALISED";
-  const result = finalised ? outcome.final_outcome : outcome.status === "PROPOSED" ? outcome.proposed_outcome : null;
+  // The most senior proposal: the first the server lists.
+  const lead = outcome.proposals[0];
+  const result = finalised ? outcome.final_outcome : (lead?.proposed_outcome ?? null);
   if (!result) return <Badge tone="neutral">{finalised ? "Finalised" : "Not proposed"}</Badge>;
-  const label = finalised ? outcome.final_outcome_display : outcome.proposed_outcome_display;
-  return (
+  const label = finalised ? outcome.final_outcome_display : lead?.proposed_outcome_display;
+  const badge = (
     <ResultBadge result={result}>
       {outcome.status_display}: {label}
     </ResultBadge>
+  );
+  if (finalised || !outcome.proposals_disagree) return badge;
+  return (
+    <span className="row row--wrap row--1">
+      {badge}
+      <DisagreeBadge>Disagree</DisagreeBadge>
+    </span>
   );
 }
 

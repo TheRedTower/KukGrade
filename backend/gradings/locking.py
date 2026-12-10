@@ -205,12 +205,11 @@ def lock_item(pk: int) -> CandidateAssessmentItem:
 
 def lock_outcome(pk: int) -> CandidateOutcome:
     """An outcome, locked under its session, read with its candidate's
-    session, its assessment and who proposed and decided it."""
+    session, its assessment and who decided it."""
     return lock_in_session(
         CandidateOutcome.objects.select_related(
             "candidate__session",
             "assessment",
-            "proposed_by",
             "decided_by",
         ),
         pk,

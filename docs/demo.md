@@ -27,6 +27,8 @@ services the application uses, so the audit log and the promotion ledger are gen
 - a student who has **left**: inactive for five years, their details kept, ready to reinstate;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
   including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.
+  The Master also proposed Conditional for that DBN, so the board shows both proposals, most
+  senior first, flagged "Instructors disagree".
   One mark was changed with a reason before the lock, the Master corrected another after it
   (flagged "after the lock" on the board and the record);
 - an **open** grading today, some assessments finished, some part way (with comments), some

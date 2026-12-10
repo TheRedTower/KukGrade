@@ -57,8 +57,10 @@ flowchart LR
      candidate's record is fixed.
    - _Withdrawing:_ after the lock, a candidate can be withdrawn with a recorded reason by
      someone with the authority.
-5. **Propose an outcome.** In the locked session, instructors propose **Pass**, **Fail** or
-   **Conditional**. A conditional result must say what the candidate still has to do.
+5. **Propose an outcome.** In the locked session, each instructor proposes **Pass**,
+   **Conditional** or **Fail** for a candidate, and can revise their own proposal; nobody's
+   proposal replaces another's. The Master sees every proposal, most senior rank first, and is
+   told when they disagree. A conditional result must say what the candidate still has to do.
 6. **Final decision.** Only a person with _final grading decision_ authority
    (the Master) can finalise an outcome. A finalised outcome can never be edited.
    Decisions the Master has chosen but not yet recorded ("staged") are saved on the
@@ -94,7 +96,7 @@ builds each file, and the app saves it under a name that sorts by date
 - **Candidate records**, once a candidate's assessment is sealed. Tick the candidates on the
   session page (with Select all, up to 60 at a time) and choose **Download records (PDF)**, or
   use **Download PDF** on a sealed record. Each record starts on a new page and holds what the
-  record screen shows: who they are (never a date of birth), the outcome and proposal, the
+  record screen shows: who they are (never a date of birth), the outcome and every proposal, the
   promotion or withdrawal, the core areas and every requirement with its mark, comments and
   mark changes, the overall note, the changes after the lock, and a signature line for the
   Master. Each is stamped **Provisional** until the final decision, **Final** after, or
@@ -305,7 +307,7 @@ address in their details.
 | --- | :-: | :-: | :-: |
 | View ranks, syllabus, students, history | ✓ | ✓ |  |
 | Add and edit students; manage sessions, candidates and assessments | ✓ | ✓ |  |
-| Propose or revise an outcome | ✓ | ✓ |  |
+| Propose or revise an outcome | ✓ |  |  |
 | **Make final grading decisions** (`can_make_final_grading_decision`) |  |  | ✓ |
 | **Promote students** (`can_promote_student`) |  |  | ✓ |
 | **Override locked sessions** (`can_override_locked_session`) |  |  | ✓ |

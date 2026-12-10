@@ -14,6 +14,7 @@ import type {
   GradingCandidateRoster,
   GradingSession,
   KeptStagedDecision,
+  OutcomeProposal,
 } from "./api";
 import { ApiError } from "./api";
 import { CohortAdjudicationScreen } from "./CohortAdjudicationScreen";
@@ -53,6 +54,7 @@ const mockFinalise = vi.fn();
 const mockGetStaged = vi.fn();
 const mockStage = vi.fn();
 const mockDiscard = vi.fn();
+const mockPropose = vi.fn();
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -67,6 +69,7 @@ vi.mock("./api", async () => {
     getStagedDecisions: (...args: unknown[]) => mockGetStaged(...args),
     stageDecision: (...args: unknown[]) => mockStage(...args),
     discardStagedDecision: (...args: unknown[]) => mockDiscard(...args),
+    proposeCandidateOutcome: (...args: unknown[]) => mockPropose(...args),
   };
 });
 
@@ -138,17 +141,30 @@ function assessment(id: number, candidateId: number, overall: CandidateAssessmen
   };
 }
 
+let lastProposalId = 0;
+
+function proposal(overrides: Partial<OutcomeProposal> = {}): OutcomeProposal {
+  return {
+    id: ++lastProposalId,
+    proposed_outcome: "PASS",
+    proposed_outcome_display: "Pass",
+    proposed_by_name: "SBN Morgan Reed",
+    proposed_at: "2026-11-12T15:00:00Z",
+    proposal_notes: "Clean grading throughout.",
+    is_mine: false,
+    ...overrides,
+  };
+}
+
 function outcome(id: number, candidateId: number, overrides: Partial<CandidateOutcome> = {}): CandidateOutcome {
   return {
     id,
     candidate: candidateId,
     status: "PROPOSED",
     status_display: "Proposed",
-    proposed_outcome: "PASS",
-    proposed_outcome_display: "Pass",
-    proposed_by_name: "Morgan Reed",
-    proposed_at: "2026-11-12T15:00:00Z",
-    proposal_notes: "Clean grading throughout.",
+    proposals: [proposal()],
+    proposals_disagree: false,
+    my_proposal: null,
     final_outcome: null,
     final_outcome_display: null,
     decided_by_name: "",
@@ -210,9 +226,13 @@ const cohort = [
 const outcomes = [
   outcome(11, 1),
   outcome(12, 2, {
-    proposed_outcome: "CONDITIONAL",
-    proposed_outcome_display: "Conditional",
-    proposal_notes: "Back kick needs a re-test.",
+    proposals: [
+      proposal({
+        proposed_outcome: "CONDITIONAL",
+        proposed_outcome_display: "Conditional",
+        proposal_notes: "Back kick needs a re-test.",
+      }),
+    ],
   }),
   outcome(13, 3, {
     status: "FINALISED",
@@ -238,6 +258,7 @@ const servedRoster = cohort.map((row): GradingCandidateRoster => {
     assessment: assessments.find((a) => a.candidate === row.id) ?? null,
     outcome: found,
     next_action: "REVIEW_DECISION",
+    can_propose: false,
     is_withdrawn: false,
     promotion: null,
     can_be_withdrawn_after_lock: false,
@@ -1054,5 +1075,103 @@ describe("CohortAdjudicationScreen", () => {
       "href",
       "/gradings/10/assessments/2/review",
     );
+  });
+  it("lists every proposal senior first, and says when the instructors disagree", async () => {
+    const register = [
+      proposal({ proposed_by_name: "SBN Ann Example", proposal_notes: "Strong forms." }),
+      proposal({
+        proposed_by_name: "JKN Dee Example",
+        proposed_outcome: "FAIL",
+        proposed_outcome_display: "Fail",
+        proposal_notes: "",
+      }),
+    ];
+    mockGetCandidates.mockResolvedValue(
+      page(
+        roster.map((row) =>
+          row.id === 1 ? { ...row, outcome: { ...row.outcome!, proposals: register, proposals_disagree: true } } : row,
+        ),
+      ),
+    );
+    renderBoard("/gradings/10/decisions?candidate=1");
+
+    const detail = await screen.findByTestId("cab-detail");
+    const entries = within(within(detail).getByRole("list", { name: "Proposals" })).getAllByRole("listitem");
+    expect(entries.map((entry) => within(entry).getByText(/Example$/).textContent)).toEqual([
+      "SBN Ann Example",
+      "JKN Dee Example",
+    ]);
+    expect(within(entries[0]).getByText("Strong forms.")).toBeVisible();
+    expect(within(detail).getByText("Instructors disagree")).toBeVisible();
+    const queueRow = screen.getByTestId("cab-row-1");
+    expect(within(queueRow).getByText("Pass", { selector: '[data-tone="success"]' })).toBeVisible();
+    expect(within(queueRow).getByText("Disagree")).toBeVisible();
+    expect(within(screen.getByTestId("cab-row-2")).queryByText("Disagree")).toBeNull();
+  });
+
+  it("says a candidate awaits a proposal while none is made", async () => {
+    mockGetCandidates.mockResolvedValue(
+      page(roster.map((row) => (row.id === 1 ? { ...row, outcome: { ...row.outcome!, proposals: [] } } : row))),
+    );
+    renderBoard("/gradings/10/decisions?candidate=1");
+
+    expect(await within(await screen.findByTestId("cab-row-1")).findByText("Awaiting proposal")).toBeVisible();
+    expect(within(screen.getByTestId("cab-detail")).getByText("No proposal yet.")).toBeVisible();
+  });
+
+  it("lets whoever may propose add or revise their own proposal from the focus pane", async () => {
+    const user = userEvent.setup();
+    mockGetCandidates.mockResolvedValue(
+      page(roster.map((row) => (row.id === 1 ? { ...row, can_propose: true } : row))),
+    );
+    renderBoard("/gradings/10/decisions?candidate=1");
+
+    const detail = await screen.findByTestId("cab-detail");
+    await user.click(await within(detail).findByRole("button", { name: "Propose" }));
+    expect(await screen.findByRole("dialog", { name: /Mia Ndlovu/ })).toBeVisible();
+  });
+
+  it("reads the session's other candidate lists again after a proposal", async () => {
+    const user = userEvent.setup();
+    mockGetCandidates.mockResolvedValue(
+      page(roster.map((row) => (row.id === 1 ? { ...row, can_propose: true } : row))),
+    );
+    mockPropose.mockResolvedValue(roster[0].outcome);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sessionList = ["gradingCandidates", 10, "search", "", ""];
+    queryClient.setQueryData(sessionList, page([]));
+    renderBoard("/gradings/10/decisions?candidate=1", queryClient);
+
+    const detail = await screen.findByTestId("cab-detail");
+    await user.click(await within(detail).findByRole("button", { name: "Propose" }));
+    const dialog = await screen.findByRole("dialog", { name: /Mia Ndlovu/ });
+    await user.click(await within(dialog).findByRole("button", { name: "Submit proposal" }));
+
+    await waitFor(() => expect(queryClient.getQueryState(sessionList)?.isInvalidated).toBe(true));
+  });
+
+  it("offers a revision to one who has proposed already", async () => {
+    const mine = proposal({ is_mine: true });
+    mockGetCandidates.mockResolvedValue(
+      page(
+        roster.map((row) =>
+          row.id === 1
+            ? { ...row, can_propose: true, outcome: { ...row.outcome!, proposals: [mine], my_proposal: mine } }
+            : row,
+        ),
+      ),
+    );
+    renderBoard("/gradings/10/decisions?candidate=1");
+
+    const detail = await screen.findByTestId("cab-detail");
+    expect(await within(detail).findByRole("button", { name: "Revise my proposal" })).toBeVisible();
+  });
+
+  it("offers no proposal control to one the server says may not propose", async () => {
+    renderBoard("/gradings/10/decisions?candidate=2");
+
+    const detail = await screen.findByTestId("cab-detail");
+    expect(await within(detail).findByText("Back kick needs a re-test.")).toBeVisible();
+    expect(within(detail).queryByRole("button", { name: /Propose|Revise/ })).toBeNull();
   });
 });

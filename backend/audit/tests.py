@@ -120,15 +120,15 @@ def test_an_event_about_an_undeclared_entity_type_is_refused() -> None:
 
 
 def test_revising_a_proposal_records_what_it_said_before() -> None:
-    from gradings.outcome_services import propose_candidate_outcome
+    from gradings.outcome_services import propose_for_candidate
 
-    outcome, first, second = locked_completed_candidate_with_outcome()
+    outcome, first, _second = locked_completed_candidate_with_outcome()
 
-    propose_candidate_outcome(
-        outcome,
+    propose_for_candidate(
+        outcome.candidate,
         CandidateOutcome.Outcome.FAIL,
-        "Disagree - forms were weak.",
-        second,
+        "On reflection - forms were weak.",
+        first,
     )
 
     proposals = sorted(
@@ -141,20 +141,19 @@ def test_revising_a_proposal_records_what_it_said_before() -> None:
     assert proposals[0].metadata["before"]["proposed_outcome"] is None
     assert proposals[0].actor == first
 
-    # The second must show what it overwrote, or the Master adjudicates blind.
+    # The revision shows what the proposer said before.
     assert proposals[1].metadata["before"]["proposed_outcome"] == "PASS"
-    # Its notes are recorded as changed, never copied: the outcome holds them.
+    # Its notes are recorded as changed, never copied: the entry holds them.
     assert proposals[1].metadata["changed_fields"] == [
         "proposed_outcome",
         "proposal_notes",
-        "proposed_by",
     ]
     assert "proposal_notes" not in proposals[1].metadata["before"]
     assert "proposal_notes" not in proposals[1].metadata["after"]
     assert proposals[1].metadata["after"]["proposed_outcome"] == "FAIL"
-    assert proposals[1].actor == second
-    assert proposals[1].summary.startswith(
-        "Outcome proposed as Fail, revising an earlier Pass"
+    assert proposals[1].actor == first
+    assert (
+        proposals[1].summary == "Outcome proposed as Fail, revising their earlier Pass."
     )
 
 
@@ -180,7 +179,7 @@ def test_summaries_name_statuses_marks_and_outcomes_as_the_screens_do() -> None:
     assert "recorded as Met for student 123-4-901." in joined
     assert "Outcome proposed as Pass." in summaries
     assert "Final decision Conditional recorded for student 123-4-901" in joined
-    assert "overriding a proposed Pass." in joined
+    assert "overriding every proposal." in joined
     assert "Student 123-4-901 status changed from Active to Inactive." in summaries
     # No stored code anywhere: an upper-case word with an underscore, or one
     # of the bare codes these summaries carried.

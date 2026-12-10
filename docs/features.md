@@ -122,14 +122,13 @@ marked as made-up data. A file that has left the app is the school's to keep saf
 - Status is **Active**, **Inactive** (a break of any length; blocks nothing) or **Left**.
   Staff set Active and Inactive. Nobody sets Left by hand, and no import adds a student as
   Left: a student becomes Left after **5 years Inactive**, checked every hour, once any
-  grading they are in has reached its result and they took no grading in those 5 years. Leaving erases their name, date of birth
-  and extra details (and the name their imported records were written with), and keeps
-  their WKSA ID, ranks, gradings, marks and what was typed about them, so their history
-  still counts. A student who has left is out of the student list unless the Left status is
-  chosen (an import's results still show everyone it added), shows as "Former student",
-  cannot be registered or changed, and is reinstated by entering their details again, which
-  makes them active under the same ID. Any status change restarts the five years. Missing a
-  grading never marks a student as having left.
+  grading they are in has reached its result and they took no grading in those 5 years.
+  Leaving keeps everything: their details, WKSA ID, ranks, gradings, marks and what was typed
+  about them. A student who has left is out of the student list unless the Left status is
+  chosen (an import's results still show everyone it added), cannot be registered or changed,
+  and is reinstated in one click on their page, which makes them active again under the same
+  ID with everything as it was. Any status change restarts the five years. Missing a grading
+  never marks a student as having left.
 - IDs follow the school's pattern (such as `123-4-150`, set with `KUKGRADE_SCHOOL_PREFIX`)
   or the national black belt ID format (`A-12345`). Old IDs are remembered and never reused.
 - A student's page shows their rank history and a single timeline of every grading,

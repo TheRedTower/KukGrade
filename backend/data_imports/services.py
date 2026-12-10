@@ -956,12 +956,9 @@ def _student_model_issues(
             validate_constraints=False,
         )
     except DjangoValidationError as exc:
-        # A missing or unparsed date of birth already has its own issue.
-        skipped = unset & {"date_of_birth"}
         return [
             (name if name in given else "", _labelled(name, message))
             for name, messages in exc.message_dict.items()
-            if name not in skipped
             for message in messages
         ]
     return []

@@ -3779,7 +3779,7 @@ export interface components {
             first_name?: string;
             last_name?: string;
             /** Format: date */
-            date_of_birth?: string | null;
+            date_of_birth?: string;
             current_rank?: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };
@@ -4043,10 +4043,10 @@ export interface components {
             readonly extra_information: components["schemas"]["StudentExtraInfo"][];
             first_name: string;
             last_name: string;
-            /** @description Their name, or "Former student" once it is erased. */
+            /** @description Their first and last name. */
             readonly full_name: string;
             /** Format: date */
-            date_of_birth: string | null;
+            date_of_birth: string;
             current_rank: number;
             readonly current_rank_name: string;
             status?: components["schemas"]["StudentStatusEnum"];
@@ -4099,7 +4099,7 @@ export interface components {
             readonly wksa_id: string;
             readonly first_name: string;
             readonly last_name: string;
-            /** @description Their name, or "Former student" once it is erased. */
+            /** @description Their first and last name. */
             readonly full_name: string;
             readonly current_rank: number;
             readonly current_rank_code: string;
@@ -4113,14 +4113,14 @@ export interface components {
             /** @description The stripes a DBN has earned: their passed gradings taken as DBN. Null when the student is not DBN. */
             readonly stripes: number | null;
             /**
-             * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today. Null for a student who has left: their date of birth is erased.
+             * @description On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
              *
              *     * `AGE_8_AND_UNDER` - 8 and under
              *     * `AGE_9_TO_12` - 9-12
              *     * `AGE_13_TO_17` - 13-17
              *     * `AGE_18_AND_OVER` - 18+
              */
-            readonly age_band: (components["schemas"]["AgeBandEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly age_band: components["schemas"]["AgeBandEnum"];
             readonly age_band_display: string;
             /** @description The grading the student is registered for that has not reached its result, and how far it has got; null when there is none. */
             readonly current_grading: components["schemas"]["CurrentGrading"] | null;
@@ -4143,7 +4143,7 @@ export interface components {
             first_name: string;
             last_name: string;
             /** Format: date */
-            date_of_birth: string | null;
+            date_of_birth: string;
             current_rank: number;
             status?: components["schemas"]["StudentStatusEnum"];
         };

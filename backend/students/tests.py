@@ -187,20 +187,16 @@ def test_a_student_who_has_left_cannot_be_graded() -> None:
     assert learner.can_be_graded is False
 
 
-def test_a_student_who_left_is_reinstated_with_their_details() -> None:
+def test_a_student_who_left_is_reinstated_as_they_were() -> None:
     learner = leave(Student.objects.create(**student_kwargs(wksa_id="123-4-506")))
     original_rank = learner.current_rank
+    name = learner.full_name
 
-    update_student(
-        learner,
-        status=Student.Status.ACTIVE,
-        first_name="Alex",
-        last_name="Kim",
-        date_of_birth=date(2012, 5, 1),
-    )
+    update_student(learner, status=Student.Status.ACTIVE)
 
     learner.refresh_from_db()
     assert learner.can_be_graded is True
+    assert learner.full_name == name
     assert learner.current_rank == original_rank
     assert learner.wksa_id == "123-4-506"
 

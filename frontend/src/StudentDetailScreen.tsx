@@ -153,8 +153,8 @@ export function StudentDetailScreen() {
 
   const promotions = rankHistory?.promotions ?? [];
   const gradingHistoryItems = gradingHistoryQuery.data?.items ?? [];
-  // Left after five years inactive: their details are erased and the record
-  // is closed until they are reinstated (the server refuses other changes).
+  // Left after five years inactive: everything is kept, and the record is
+  // closed until they are reinstated (the server refuses other changes).
   const hasLeft = student.status === "LEFT";
 
   return (
@@ -191,23 +191,35 @@ export function StudentDetailScreen() {
                 History
               </Link>
             )}
-            <Button
-              variant="secondary"
-              onClick={() => {
-                editForm.reset();
-                setIsEditModalOpen(true);
-              }}
-            >
-              {hasLeft ? "Reinstate student" : "Edit student"}
-            </Button>
+            {hasLeft ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setStatusError(null);
+                  setIsStatusModalOpen(true);
+                }}
+              >
+                Reinstate student
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  editForm.reset();
+                  setIsEditModalOpen(true);
+                }}
+              >
+                Edit student
+              </Button>
+            )}
           </>
         }
       />
 
       {hasLeft && (
         <Alert tone="info" title={`Left on ${formatLongDate(student.status_changed_at)}`}>
-          This student was inactive for five years, so their name, date of birth and other details were erased. Their
-          WKSA ID and gradings are kept. If they come back, reinstate them with their details.
+          This student was inactive for five years. Their details and gradings are kept. If they come back, reinstate
+          them to make them active again.
         </Alert>
       )}
 
@@ -465,7 +477,28 @@ export function StudentDetailScreen() {
         </div>
       </div>
 
-      {isStatusModalOpen && (
+      {isStatusModalOpen && hasLeft && (
+        <ConfirmDialog
+          title="Reinstate student"
+          confirmLabel="Reinstate"
+          pendingLabel="Reinstating…"
+          pending={isSavingStatus}
+          error={statusError}
+          startOnCancel
+          onClose={() => setIsStatusModalOpen(false)}
+          onConfirm={() => {
+            setStatusError(null);
+            statusMutation.mutate({ id: student.id, status: "ACTIVE" });
+          }}
+        >
+          <p>
+            Reinstate {student.full_name}? They become active and can be registered for gradings again. If this is a
+            mistake, set them to inactive: they only become Left again after five more years.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {isStatusModalOpen && !hasLeft && (
         <StudentStatusDialog
           error={statusError}
           name={student.full_name}
@@ -502,7 +535,6 @@ export function StudentDetailScreen() {
         <StudentEditDialog
           form={editForm}
           saving={isSavingEdit}
-          reinstate={hasLeft}
           student={student}
           onClose={() => setIsEditModalOpen(false)}
           onSave={(changes) => editMutation.mutate({ id: student.id, changes })}

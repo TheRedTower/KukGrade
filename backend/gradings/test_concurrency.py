@@ -833,7 +833,7 @@ def test_a_student_is_not_erased_while_being_registered() -> None:
     assert Student.objects.filter(pk=subject.pk).exists()
 
 
-def test_an_edit_racing_leaving_does_not_bring_the_details_back() -> None:
+def test_an_edit_racing_leaving_sees_the_record_closed() -> None:
     """The edit loaded the student before they left; it waits on the student
     lock, then sees the record closed."""
     subject = student(wksa_id="123-4-802", status=Student.Status.INACTIVE)
@@ -852,7 +852,7 @@ def test_an_edit_racing_leaving_does_not_bring_the_details_back() -> None:
     assert leaving == 1
     refused(editing, "has left")
     kept = Student.objects.get(pk=subject.pk)
-    assert (kept.status, kept.first_name) == (Student.Status.LEFT, "")
+    assert (kept.status, kept.first_name) == (Student.Status.LEFT, subject.first_name)
 
 
 def test_concurrent_student_edits_both_survive() -> None:

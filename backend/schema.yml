@@ -8020,7 +8020,6 @@ components:
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         status:
@@ -8596,11 +8595,10 @@ components:
         full_name:
           type: string
           readOnly: true
-          description: Their name, or "Former student" once it is erased.
+          description: Their first and last name.
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         current_rank_name:
@@ -8732,7 +8730,7 @@ components:
         full_name:
           type: string
           readOnly: true
-          description: Their name, or "Former student" once it is erased.
+          description: Their first and last name.
         current_rank:
           type: integer
           readOnly: true
@@ -8769,18 +8767,16 @@ components:
           description: 'The stripes a DBN has earned: their passed gradings taken
             as DBN. Null when the student is not DBN.'
         age_band:
+          allOf:
+          - $ref: '#/components/schemas/AgeBandEnum'
           readOnly: true
-          nullable: true
           description: |-
-            On the session's grading date when the list is filtered by eligible_for_session, otherwise today. Null for a student who has left: their date of birth is erased.
+            On the session's grading date when the list is filtered by eligible_for_session, otherwise today.
 
             * `AGE_8_AND_UNDER` - 8 and under
             * `AGE_9_TO_12` - 9-12
             * `AGE_13_TO_17` - 13-17
             * `AGE_18_AND_OVER` - 18+
-          oneOf:
-          - $ref: '#/components/schemas/AgeBandEnum'
-          - $ref: '#/components/schemas/NullEnum'
         age_band_display:
           type: string
           readOnly: true
@@ -8846,7 +8842,6 @@ components:
         date_of_birth:
           type: string
           format: date
-          nullable: true
         current_rank:
           type: integer
         status:

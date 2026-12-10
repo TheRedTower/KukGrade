@@ -29,7 +29,6 @@ from gradings.testing import (
 )
 from kukgrade import kept
 from kukgrade.testing import results
-from students.models import FORMER_STUDENT_NAME
 from students.services import create_student, delete_student
 from students.testing import leave
 
@@ -221,7 +220,7 @@ def test_a_malformed_or_unknown_history_is_an_empty_page_not_an_error() -> None:
             assert results(response) == []
 
 
-def test_the_subject_is_named_as_it_is_now_and_blank_once_erased() -> None:
+def test_the_subject_is_named_as_it_is_now_and_blank_once_deleted() -> None:
     session, (first, _second) = graded_session()
     admin = administrator()
 
@@ -254,16 +253,14 @@ def test_the_subject_is_named_as_it_is_now_and_blank_once_erased() -> None:
     )
 
     remover = user("history-remover@example.com", role=User.Role.ADMINISTRATOR)
-    # Left: their name is erased, the record stays for its history, so the
-    # subject is still there and still leads to it.
+    # Left: the record stays, name and all, so the subject still leads to it.
     name = first.student.first_name
     leave(first.student)
     kept = admin.get(
         "/api/audit-events/subject/",
         {"subject": f"student:{first.student_id}"},
     ).json()
-    assert name not in kept["name"]
-    assert FORMER_STUDENT_NAME in kept["name"]
+    assert name in kept["name"]
     assert kept["exists"] is True
 
     # A record with no history is erased: blank once gone.

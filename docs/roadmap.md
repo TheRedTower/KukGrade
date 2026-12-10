@@ -96,9 +96,9 @@ Want something here, or something that is missing? Open an
   resolved when it reconnects, before any PWA or local-storage work.
 - **Explicit syllabus versions.** Copying requirement text into every assessment already keeps
   history reproducible, so publishing named syllabus versions is deferred until there is a need.
-- **Erasing a student with history on request, sooner than five years.** Leaving erases a
-  student's personal details only after five years inactive, and nobody sets Left by hand
-  (owner, 2026-12-09). To decide: whether an erasure request can be met earlier, and by whom.
+- **Erasing a student with history on request.** Leaving keeps a student's details so they
+  can be reinstated (owner, 2026-12-09), so nothing in the app erases the details of a student
+  with history. To decide: whether an erasure request can be met, how, and by whom.
 - **Backup ownership and retention** guidance for schools that host it themselves.
 - **How long audit events are kept.** The log is permanent today and the retention period is
   not set; the erasure procedure in [Privacy](privacy.md) works whatever it turns out to be.

@@ -171,8 +171,8 @@ def _link(
         return locked
     _refuse_if_decided(locked)
     if student.status == Student.Status.LEFT:
-        # Their records keep them, but a record written with their name is
-        # never linked to an erased student.
+        # Their records keep them, but their record is closed: nothing new is
+        # linked to it until they are reinstated.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     if locked.student_id is not None and not replace:
         raise ValidationError({"student": [LINKED_ELSEWHERE_MESSAGE]})

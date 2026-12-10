@@ -1,5 +1,5 @@
 """Administrator-only delete of a student: only a record with no history is
-erased and its number retired; a student with history is kept, and becomes
+deleted and its number retired; a student with history is kept, and becomes
 Left after five years inactive (students/test_leaving.py)."""
 
 from __future__ import annotations

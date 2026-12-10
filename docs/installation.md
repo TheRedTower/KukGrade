@@ -217,11 +217,11 @@ existing Traefik and PostgreSQL Docker networks; its variables are listed in the
 
 ## Maintenance
 
-Abandoned import uploads and the details of long-gone students are personal data, so they
-are not left to a scheduler: when it starts and every hour after, the container clears
-uploads older than 24 hours (and stored files nothing names, and stored rows from imports
-finished over 30 days ago), and sets Left every student inactive for five years, erasing
-their personal details. Each upload clears stale uploads too. To run the same sweep by hand:
+Abandoned import uploads contain personal data, so they are not left to a scheduler: when
+it starts and every hour after, the container clears uploads older than 24 hours (and stored
+files nothing names, and stored rows from imports finished over 30 days ago), and sets Left
+every student inactive for five years. Each upload clears stale uploads too. To run the same
+sweep by hand:
 
 ```sh
 docker compose exec -T kukgrade python manage.py sweep

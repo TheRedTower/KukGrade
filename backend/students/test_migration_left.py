@@ -1,5 +1,6 @@
-"""The migration that made Left the five-year erasure (students.0002), run on
-students saved before it: nothing is erased, the clock starts."""
+"""The migration that made Left the archive (students.0002), run on students
+saved before it: a deleted student is Left, nothing is erased, the clock
+starts."""
 
 from __future__ import annotations
 
@@ -11,11 +12,11 @@ from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 BEFORE = [("students", "0001_initial")]
-AFTER = [("students", "0002_left_erases_personal_details")]
+AFTER = [("students", "0002_left_is_the_archive")]
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_students_left_or_deleted_before_become_inactive_with_details_kept() -> None:
+def test_students_deleted_before_become_left_with_details_kept() -> None:
     executor = MigrationExecutor(connection)
     executor.migrate(BEFORE)
     old = executor.loader.project_state(BEFORE).apps
@@ -44,8 +45,8 @@ def test_students_left_or_deleted_before_become_inactive_with_details_kept() -> 
     }
 
     assert {wksa_id: row.status for wksa_id, row in rows.items()} == {
-        "123-4-701": "INACTIVE",
-        "123-4-702": "INACTIVE",
+        "123-4-701": "LEFT",
+        "123-4-702": "LEFT",
         "123-4-703": "ACTIVE",
     }
     assert all(row.first_name == "Made" for row in rows.values())

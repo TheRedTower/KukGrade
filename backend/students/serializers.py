@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from datetime import date
 from typing import Any, cast
 
 from drf_spectacular.utils import extend_schema_field
@@ -228,16 +227,14 @@ class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Studen
         choices=AgeBand.choices,
         source="age_band_on_date",
         read_only=True,
-        allow_null=True,
         help_text=(
             "On the session's grading date when the list is filtered by "
-            "eligible_for_session, otherwise today. Null for a student who "
-            "has left: their date of birth is erased."
+            "eligible_for_session, otherwise today."
         ),
     )
     full_name = serializers.CharField(
         read_only=True,
-        help_text='Their name, or "Former student" once it is erased.',
+        help_text="Their first and last name.",
     )
     age_band_display = serializers.SerializerMethodField()
     current_grading = serializers.SerializerMethodField(
@@ -285,8 +282,7 @@ class StudentListSerializer(StripeFields, NextRankFields, ModelSerializer[Studen
         }
 
     def get_age_band_display(self, obj: Student) -> str:
-        band = obj.age_band_on_date  # type: ignore[attr-defined]
-        return AgeBand(band).label if band else ""
+        return AgeBand(obj.age_band_on_date).label  # type: ignore[attr-defined]
 
 
 class PreviousWksaIdSerializer(ModelSerializer[PreviousWksaId]):
@@ -328,7 +324,7 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     )
     full_name = serializers.CharField(
         read_only=True,
-        help_text='Their name, or "Former student" once it is erased.',
+        help_text="Their first and last name.",
     )
     can_be_deleted = serializers.SerializerMethodField(
         help_text=(
@@ -369,14 +365,6 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "age_band_display",
             "created_at",
         )
-        extra_kwargs = {
-            # Blank only once Left, which no request sets.
-            "first_name": {"required": True, "allow_blank": False},
-            "last_name": {"required": True, "allow_blank": False},
-            # Null when read back for a student who has left; refused when
-            # sent (validate_date_of_birth).
-            "date_of_birth": {"required": True, "allow_null": True},
-        }
         read_only_fields = (
             "id",
             "current_rank_name",
@@ -386,11 +374,6 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "age_band_display",
             "created_at",
         )
-
-    def validate_date_of_birth(self, value: date | None) -> date:
-        if value is None:
-            raise serializers.ValidationError("Date of birth is required.")
-        return value
 
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user

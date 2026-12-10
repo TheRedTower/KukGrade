@@ -239,7 +239,7 @@ def test_a_linked_person_is_reopened_before_being_linked_elsewhere() -> None:
 
 
 def test_a_student_who_has_left_is_not_linked_to() -> None:
-    # Their name is erased; records written with it are never joined to them.
+    # Their record is closed until they are reinstated.
     person, ada_park = ada()
     leave(ada_park)
 

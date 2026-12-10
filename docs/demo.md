@@ -22,11 +22,17 @@ services the application uses, so the audit log and the promotion ledger are gen
   gave against the instructor's recommendation;
 - a DBN with two **stripes** from those gradings: the first short of the 75% of the syllabus a
   first national testing needs (shown as a warning in their history), the second past it;
+  another DBN who failed well short of 75% (no stripe, and a warning beside their readiness on
+  the student list), and one with no grading yet;
 - a student who has **left**: inactive for five years, their details kept, ready to reinstate;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
-  including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion;
+  including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.
+  One mark was changed with a reason before the lock, the Master corrected another after it
+  (flagged "after the lock" on the board and the record);
 - an **open** grading today, some assessments finished, some part way (with comments), some
   not started, and one candidate withdrawn;
+- a **cancelled** grading the administrator has archived (under "Archived gradings", ready to
+  restore);
 - a **planned** grading with a few candidates registered, and many students not yet in any
   grading so the cohort builder can be tried (including a Jo Kyo Nim candidate);
 - some imported historical records, grouped into people: some linked to students and some

@@ -90,6 +90,9 @@ class Student(models.Model):
 
     class Meta:
         ordering = ["last_name", "first_name", "wksa_id"]
+        permissions = [
+            ("correct_student_rank", "Can correct a student's rank"),
+        ]
         constraints = [
             # Either form and nothing else, whatever path wrote the row
             # (students/wksa_ids.py).

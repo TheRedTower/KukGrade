@@ -19,7 +19,11 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from accounts.permissions import IMPORT_DATA_PERMISSION, PROMOTE_STUDENT_PERMISSION
+from accounts.permissions import (
+    CORRECT_RANK_PERMISSION,
+    IMPORT_DATA_PERMISSION,
+    PROMOTE_STUDENT_PERMISSION,
+)
 from audit.models import AuditAction
 from audit.recording import changes, record, record_many, student_label
 from gradings.locking import lock_sessions, lock_student
@@ -352,6 +356,24 @@ def _check_rank_change(student_id: int) -> None:
         )
 
 
+def _check_black_belt_stays(wksa_id: str, rank: Rank) -> None:
+    """A black belt ID comes only from the national grading, so it proves the
+    student passed: their rank is never corrected below black belt (owner,
+    2026-12-11)."""
+    if (
+        wksa_ids.form_of(wksa_ids.normalise(wksa_id)) is wksa_ids.BLACK_BELT_ID
+        and rank.category != Rank.Category.BLACK_BELT
+    ):
+        raise ValidationError(
+            {
+                "current_rank": [
+                    "This student has a black belt ID, so their rank stays a "
+                    "black belt rank.",
+                ],
+            },
+        )
+
+
 def _registrations_to_reband(student: Student) -> list[tuple[Any, str]]:
     """The unsettled registrations whose band the student's date of birth
     changes, with the band each moves to.
@@ -469,6 +491,10 @@ def update_student(
             "date_of_birth",
         )
     if current_rank is not None and current_rank.pk != locked.current_rank_id:
+        if actor is None or not actor.has_perm(CORRECT_RANK_PERMISSION):
+            raise ValidationError(
+                {"current_rank": ["Only an administrator can correct a rank."]},
+            )
         _check_registrations_still_in_session(locked.pk, registered_in, "current_rank")
         _check_rank_change(locked.pk)
 
@@ -484,6 +510,8 @@ def update_student(
     if date_of_birth is not None:
         locked.date_of_birth = date_of_birth
     if current_rank is not None:
+        if current_rank.pk != locked.current_rank_id:
+            _check_black_belt_stays(wksa_id or locked.wksa_id, current_rank)
         locked.current_rank = current_rank
     if status is not None and status != locked.status:
         locked.status = status

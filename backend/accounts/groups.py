@@ -126,8 +126,20 @@ _DATA_CLEANUP = Grant(
     ),
 )
 
+# A rank is set by a promotion; typing it by hand only corrects a mistake
+# (owner, 2026-12-11), and only an administrator does that.
+_CORRECT_RANK = Grant(
+    "Correct a student's rank",
+    (("students", "correct_student_rank"),),
+)
+
 SHARED_GRANTS: tuple[Grant, ...] = (_VIEW, _RUN_GRADINGS, _PROPOSE)
-ADMINISTRATOR_GRANTS: tuple[Grant, ...] = (_USER_ADMINISTRATION, _IMPORT, _DATA_CLEANUP)
+ADMINISTRATOR_GRANTS: tuple[Grant, ...] = (
+    _USER_ADMINISTRATION,
+    _IMPORT,
+    _DATA_CLEANUP,
+    _CORRECT_RANK,
+)
 
 ROLE_GRANTS: dict[str, tuple[Grant, ...]] = {
     INSTRUCTOR_GROUP: SHARED_GRANTS,

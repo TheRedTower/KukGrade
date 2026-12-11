@@ -159,7 +159,8 @@ def test_a_rank_corrected_away_from_dbn_takes_the_stripes_with_it() -> None:
     dbn = student(current_rank=rank("DAHN_BO"))
     assert set_before(master(), dbn, 3).status_code == 200
 
-    moved = client_for(master()).patch(
+    # Only an administrator corrects a rank.
+    moved = client_for(administrator()).patch(
         f"/api/students/{dbn.pk}/", {"current_rank": rank("RED").pk}, format="json"
     )
 

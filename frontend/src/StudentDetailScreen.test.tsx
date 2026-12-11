@@ -37,6 +37,7 @@ const student = {
   id: 42,
   wksa_id: "WKSA0042",
   wksa_id_can_change: false,
+  rank_can_change: false,
   previous_wksa_ids: [],
   extra_information: [],
   first_name: "Alex",

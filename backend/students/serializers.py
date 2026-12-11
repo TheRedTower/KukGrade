@@ -5,7 +5,11 @@ from typing import Any, cast
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from accounts.permissions import DELETE_STUDENT_PERMISSION, VIEW_OUTCOME_PERMISSION
+from accounts.permissions import (
+    CORRECT_RANK_PERMISSION,
+    DELETE_STUDENT_PERMISSION,
+    VIEW_OUTCOME_PERMISSION,
+)
 from gradings.models import (
     CandidateOutcome,
     LegacyAttendance,
@@ -389,6 +393,13 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "promotion or imported record)."
         ),
     )
+    rank_can_change = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may correct this student's rank: only an "
+            "administrator may. Still refused while they have a grading yet "
+            "to reach its result."
+        ),
+    )
     previous_wksa_ids = PreviousWksaIdSerializer(many=True, read_only=True)
     extra_information = StudentExtraInfoSerializer(
         many=True,
@@ -429,6 +440,7 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "date_of_birth",
             "current_rank",
             "current_rank_name",
+            "rank_can_change",
             "status",
             "status_display",
             "status_changed_at",
@@ -472,6 +484,10 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             and obj.current_rank.category == Rank.Category.BLACK_BELT_CANDIDATE
             and not stripes_before_fixed(obj.pk)
         )
+
+    def get_rank_can_change(self, obj: Student) -> bool:
+        user = self.context["request"].user
+        return bool(user.has_perm(CORRECT_RANK_PERMISSION))
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:
         return wksa_ids.can_change(obj.wksa_id)

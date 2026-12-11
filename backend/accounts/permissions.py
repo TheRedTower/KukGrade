@@ -44,6 +44,7 @@ DELETE_ASSESSMENT_PERMISSION = "gradings.delete_candidateassessment"
 VIEW_PROMOTION_PERMISSION = "gradings.view_promotion"
 VIEW_OUTCOME_PERMISSION = "gradings.view_candidateoutcome"
 DELETE_STUDENT_PERMISSION = "students.delete_student"
+CORRECT_RANK_PERMISSION = "students.correct_student_rank"
 IMPORT_DATA_PERMISSION = "data_imports.add_importbatch"
 RECONCILE_IMPORTED_HISTORY_PERMISSION = "gradings.can_reconcile_imported_history"
 

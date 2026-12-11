@@ -522,22 +522,26 @@ def update_student(
         locked.last_name = last_name
     if date_of_birth is not None:
         locked.date_of_birth = date_of_birth
+    rank_corrected = (
+        current_rank is not None and current_rank.pk != locked.current_rank_id
+    )
     if current_rank is not None:
-        if current_rank.pk != locked.current_rank_id:
+        if rank_corrected:
             _check_black_belt_stays(locked.wksa_id, current_rank)
         locked.current_rank = current_rank
     if status is not None and status != locked.status:
         locked.status = status
         locked.status_changed_at = timezone.now()
     if (
-        current_rank is not None
+        rank_corrected
         and stripes_before is None
         and locked.stripes_before
-        and current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
+        and locked.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
     ):
         # A rank corrected away from DBN takes the stripes with it: only a
         # DBN holds them, and the field is offered only for a DBN. Once a DBN
-        # grading fixed them the rank is not corrected (rank_set_by_grading).
+        # grading fixed them the rank is not corrected (rank_set_by_grading),
+        # and a resent rank is no correction: a promoted DBN keeps them.
         locked.stripes_before = 0
     if stripes_before is not None and stripes_before != locked.stripes_before:
         _check_registrations_still_in_session(

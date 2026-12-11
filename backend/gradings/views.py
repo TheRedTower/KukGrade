@@ -71,9 +71,11 @@ from gradings.models import (
     LegacyGradingRecord,
     LegacyPerson,
     LegacyPersonState,
+    OutcomeProposal,
     candidate_order,
 )
 from gradings.outcome_services import (
+    PROPOSE_PERMISSIONS,
     bulk_promote_candidates,
     discard_staged_decision,
     finalise_candidate_outcome,
@@ -198,6 +200,20 @@ def _apply_progress(queryset: QuerySet[Any], value: str) -> QuerySet[Any]:
     if value not in CandidateProgress.values:
         return queryset.none()
     return cast(GradingCandidateQuerySet, queryset).at_progress(value)
+
+
+def _register(path: str) -> Prefetch:
+    """An outcome's proposals, in register order (the model's), with who made
+    each, read once for a page of outcomes."""
+    return Prefetch(
+        path, queryset=OutcomeProposal.objects.select_related("proposed_by")
+    )
+
+
+def _with_register(outcome: CandidateOutcome) -> CandidateOutcome:
+    """One outcome for an answer, its register read with it."""
+    prefetch_related_objects([outcome], _register("proposals"))
+    return outcome
 
 
 # What reading a grading's records takes: whoever can may also download them
@@ -450,10 +466,7 @@ class GradingCandidateViewSet(
         # These create other models, so they are named for what they make
         # rather than for the candidate they hang off.
         "generate_assessment": ("gradings.add_candidateassessment",),
-        "propose_outcome": (
-            "gradings.add_candidateoutcome",
-            "gradings.change_candidateoutcome",
-        ),
+        "propose_outcome": PROPOSE_PERMISSIONS,
         "bulk_register": ("gradings.add_gradingcandidate",),
         "bulk_generate_assessments": ("gradings.add_candidateassessment",),
         "bulk_update_status": ("gradings.change_gradingcandidate",),
@@ -508,11 +521,10 @@ class GradingCandidateViewSet(
             "testing_for_rank",
             "session",
             "outcome__assessment",
-            "outcome__proposed_by",
             "outcome__decided_by",
             "promotion__student",
             "promotion__to_rank",
-        )
+        ).prefetch_related(_register("outcome__proposals"))
         if self.action in {"list", "retrieve"}:
             candidates = candidates.prefetch_related(
                 Prefetch(
@@ -694,7 +706,9 @@ class GradingCandidateViewSet(
             actor=cast(User, request.user),
         )
         return Response(
-            CandidateOutcomeSerializer(outcome, context={"request": request}).data,
+            CandidateOutcomeSerializer(
+                _with_register(outcome), context={"request": request}
+            ).data,
         )
 
 
@@ -899,9 +913,8 @@ class CandidateOutcomeViewSet(KukGradeViewSet[CandidateOutcome]):
     }
 
     def get_queryset(self) -> QuerySet[CandidateOutcome]:
-        return CandidateOutcome.objects.select_related(
-            "proposed_by",
-            "decided_by",
+        return CandidateOutcome.objects.select_related("decided_by").prefetch_related(
+            _register("proposals")
         )
 
     @extend_schema(
@@ -1016,7 +1029,7 @@ class CandidateOutcomeViewSet(KukGradeViewSet[CandidateOutcome]):
             actor=self.actor,
         )
         response_serializer = CandidateOutcomeSerializer(
-            updated,
+            _with_register(updated),
             context={"request": request},
         )
         return Response(response_serializer.data)

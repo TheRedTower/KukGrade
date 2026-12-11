@@ -193,6 +193,27 @@ def test_a_final_record_names_the_decision_the_master_and_the_promotion() -> Non
     assert "· Final record" in printed
 
 
+def test_a_record_lists_every_proposal_senior_first() -> None:
+    from gradings.outcome_services import propose_for_candidate
+
+    session = grading_session(status=GradingSession.Status.OPEN)
+    built = sealed(session)
+    lock(session)
+    jkn = staff("records-jkn@x.org", rank=rank("JKN"), first_name="Dee")
+    sbn = staff("records-sbn@x.org", rank=rank("SBN"), first_name="Ann")
+    propose_for_candidate(built, "FAIL", "", jkn)
+    propose_for_candidate(built, "PASS", "Strong forms throughout.", sbn)
+
+    printed = pdf_text(download(session, [built.pk]).content)
+
+    senior = printed.index("SBN Ann Smith")
+    junior = printed.index("JKN Dee Smith")
+    assert senior < printed.index("Strong forms throughout.") < junior
+    assert printed.count("Proposal") >= 2
+    assert "Pass ·" in printed[printed.rindex("Proposal", 0, senior) : senior]
+    assert "Fail ·" in printed[printed.rindex("Proposal", 0, junior) : junior]
+
+
 def met_share(built: GradingCandidate) -> int:
     items = CandidateAssessmentItem.objects.filter(assessment__candidate=built)
     met = items.filter(result=CandidateAssessmentItem.Result.MET).count()

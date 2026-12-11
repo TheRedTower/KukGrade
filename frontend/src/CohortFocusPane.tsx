@@ -3,6 +3,7 @@ import type { Ref } from "react";
 import { Button } from "./Button";
 import { type BoardRow, type StagedDecision, missingRequirements } from "./adjudicationBoard";
 import { ResultBadge } from "./StatusBadge";
+import { ProposalRegister } from "./ProposalRegister";
 import { formatTime } from "./dates";
 import { labelOf, useChoices } from "./choices";
 import { SealedAssessmentEvidence } from "./SealedAssessmentEvidence";
@@ -20,9 +21,11 @@ interface CohortFocusPaneProps {
   headingRef: Ref<HTMLHeadingElement>;
   onUpdate: (outcomeId: number, patch: Partial<StagedDecision>) => void;
   onRecord: (outcomeIds: number[]) => void;
+  /** Opens the proposal dialog; offered only when the server says the viewer may propose. */
+  onPropose: () => void;
 }
 
-/** The candidate in focus: their evidence, the proposal, the final decision, and what is staged. */
+/** The candidate in focus: their evidence, every proposal, the final decision, and what is staged. */
 export function CohortFocusPane({
   row,
   sessionId,
@@ -33,6 +36,7 @@ export function CohortFocusPane({
   headingRef,
   onUpdate,
   onRecord,
+  onPropose,
 }: CohortFocusPaneProps) {
   const outcomes = useChoices().outcomes;
   return (
@@ -58,20 +62,12 @@ export function CohortFocusPane({
       />
 
       <section className="stack stack--2 cab-detail-section" aria-labelledby="cab-proposal-title">
-        <h3 id="cab-proposal-title">Proposal</h3>
-        {row.outcome?.proposed_outcome ? (
-          <>
-            <p>
-              <ResultBadge result={row.outcome.proposed_outcome}>{row.outcome.proposed_outcome_display}</ResultBadge>{" "}
-              <span className="subtext">
-                {row.outcome.proposed_by_name}
-                {row.outcome.proposed_at ? ` · ${formatTime(row.outcome.proposed_at)}` : ""}
-              </span>
-            </p>
-            {row.outcome.proposal_notes && <p>{row.outcome.proposal_notes}</p>}
-          </>
-        ) : (
-          <p className="cab-flags meta">No proposal yet.</p>
+        <h3 id="cab-proposal-title">Proposals</h3>
+        <ProposalRegister outcome={row.outcome} />
+        {row.candidate.can_propose && (
+          <Button variant="secondary" className="cab-record-one" onClick={onPropose}>
+            {row.outcome?.my_proposal ? "Revise my proposal" : "Propose"}
+          </Button>
         )}
       </section>
 

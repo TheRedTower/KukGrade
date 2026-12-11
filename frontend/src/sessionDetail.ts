@@ -55,7 +55,7 @@ export function nextActionFor(item: EnrichedCandidate, session: GradingSession) 
     case "PROPOSE_OUTCOME":
       return { label: "Propose outcome", url: assessmentUrl, opensProposalDrawer: true };
     case "REVIEW_PROPOSAL":
-      return { label: "Review proposal", url: assessmentUrl, opensProposalDrawer: true };
+      return { label: "Review proposals", url: assessmentUrl, opensProposalDrawer: true };
     case "REVIEW_DECISION":
       return { label: "Review decision", url: decisionsUrl, opensProposalDrawer: false };
     case "VIEW_DECISION":

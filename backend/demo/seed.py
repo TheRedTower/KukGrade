@@ -56,6 +56,7 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     LegacyRecordKind,
+    OutcomeProposal,
     Promotion,
 )
 from gradings.outcome_services import (
@@ -441,12 +442,14 @@ def assess_fully(
 
 @dataclass(frozen=True)
 class Decision:
-    """What the instructor recommends and what the Master decides."""
+    """What the instructor recommends and what the Master decides; the Master
+    may propose too, so their register shows two views."""
 
     recommended: str | None
     final: str | None = None
     promote: bool = False
     requirements: str = ""
+    master_recommended: str | None = None
 
 
 def decide(
@@ -463,6 +466,13 @@ def decide(
             "Recommendation after reviewing the full assessment.",
             club.instructor,
         )
+        if decision.master_recommended is not None:
+            propose_for_candidate(
+                candidate,
+                decision.master_recommended,
+                "Worth a second look at the forms before deciding.",
+                club.master,
+            )
         if decision.final is None:
             continue
         outcome = finalise_candidate_outcome(
@@ -558,8 +568,9 @@ def backdate(session: GradingSession, after_audit_id: int) -> None:
         )
     outcomes = CandidateOutcome.objects.filter(candidate__in=candidates)
     kept.bypass_update(
-        outcomes.filter(proposed_at__isnull=False),
+        OutcomeProposal.objects.filter(outcome__in=outcomes),
         reason=BACKDATED,
+        created_at=start + timedelta(hours=3),
         proposed_at=start + timedelta(hours=3),
     )
     kept.bypass_update(
@@ -711,8 +722,9 @@ def awaiting_decision(club: Club) -> GradingSession:
             Decision(Verdict.CONDITIONAL),
             Decision(None),
             Decision(None),
-            # Recommended a Pass: the Master's decision makes it a stripe.
-            Decision(Verdict.PASS),
+            # Recommended a Pass, the Master proposing Conditional: the
+            # register disagrees. A Pass decided makes it a stripe.
+            Decision(Verdict.PASS, master_recommended=Verdict.CONDITIONAL),
         ],
         club,
     )

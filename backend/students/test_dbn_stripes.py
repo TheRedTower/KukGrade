@@ -226,6 +226,11 @@ def test_a_stripe_is_never_promoted_even_with_a_black_belt_id() -> None:
 
     assert STRIPE_NOT_PROMOTED_MESSAGE in str(refused.value)
     assert (
-        candidate_next_action(passed, can_make_final_decision=True)
+        candidate_next_action(
+            passed,
+            can_make_final_decision=True,
+            may_propose=False,
+            has_own_entry=False,
+        )
         == CandidateNextAction.VIEW_DECISION
     )

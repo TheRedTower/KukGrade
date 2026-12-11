@@ -201,7 +201,9 @@ def test_end_to_end_http_grading_workflow_uses_only_response_data() -> None:
     assert propose_response.status_code == 200
     propose_body = propose_response.json()
     assert propose_body["status"] == CandidateOutcome.Status.PROPOSED
-    assert propose_body["proposed_outcome"] == CandidateOutcome.Outcome.PASS
+    assert (
+        propose_body["my_proposal"]["proposed_outcome"] == CandidateOutcome.Outcome.PASS
+    )
 
     master_client = APIClient()
     master_login = master_client.post(

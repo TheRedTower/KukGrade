@@ -39,11 +39,13 @@ from gradings.models import (
     LegacyPersonConfidence,
     LegacyPersonState,
     LegacyRankField,
+    OutcomeProposal,
     Promotion,
     StagedDecision,
     recommended_outcome,
 )
 from gradings.outcome_services import (
+    can_propose,
     outcome_can_be_finalised,
 )
 from gradings.read_models import (
@@ -750,12 +752,52 @@ class CandidateAssessmentItemSavedSerializer(CandidateAssessmentItemSerializer):
         return cast(dict[str, Any], data)
 
 
+def _viewer_id(serializer: serializers.Serializer[Any]) -> object:
+    request = serializer.context.get("request")
+    return getattr(getattr(request, "user", None), "pk", None)
+
+
+class OutcomeProposalSerializer(ModelSerializer):
+    proposed_outcome_display = serializers.CharField(
+        source="get_proposed_outcome_display", read_only=True
+    )
+    proposed_by_name = PersonNameField("proposed_by")
+    is_mine = serializers.SerializerMethodField(
+        help_text="Whether this is the viewer's own proposal.",
+    )
+
+    class Meta:
+        model = OutcomeProposal
+        fields = (
+            "id",
+            "proposed_outcome",
+            "proposed_outcome_display",
+            "proposed_by_name",
+            "proposed_at",
+            "proposal_notes",
+            "is_mine",
+        )
+        read_only_fields = fields
+
+    def get_is_mine(self, obj: OutcomeProposal) -> bool:
+        return obj.proposed_by_id == _viewer_id(self)
+
+
 class CandidateOutcomeSerializer(ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
-    proposed_outcome_display = serializers.CharField(
-        source="get_proposed_outcome_display",
+    proposals = OutcomeProposalSerializer(
+        many=True,
         read_only=True,
-        allow_null=True,
+        help_text=(
+            "Every instructor's proposal, most senior rank first; within a "
+            "rank, the first proposed first."
+        ),
+    )
+    proposals_disagree = serializers.SerializerMethodField(
+        help_text="Whether the proposals name more than one outcome.",
+    )
+    my_proposal = serializers.SerializerMethodField(
+        help_text="The viewer's own proposal, or null if they have made none.",
     )
     final_outcome_display = serializers.CharField(
         source="get_final_outcome_display",
@@ -763,7 +805,6 @@ class CandidateOutcomeSerializer(ModelSerializer):
         allow_null=True,
         help_text="Null until the final decision is recorded.",
     )
-    proposed_by_name = PersonNameField("proposed_by")
     decided_by_name = PersonNameField("decided_by")
 
     class Meta:
@@ -773,11 +814,9 @@ class CandidateOutcomeSerializer(ModelSerializer):
             "candidate",
             "status",
             "status_display",
-            "proposed_outcome",
-            "proposed_outcome_display",
-            "proposed_by_name",
-            "proposed_at",
-            "proposal_notes",
+            "proposals",
+            "proposals_disagree",
+            "my_proposal",
             "final_outcome",
             "final_outcome_display",
             "decided_by_name",
@@ -786,6 +825,18 @@ class CandidateOutcomeSerializer(ModelSerializer):
             "conditional_requirements",
         )
         read_only_fields = fields
+
+    def get_proposals_disagree(self, obj: CandidateOutcome) -> bool:
+        return len({entry.proposed_outcome for entry in obj.proposals.all()}) > 1
+
+    @extend_schema_field(OutcomeProposalSerializer(allow_null=True))
+    def get_my_proposal(self, obj: CandidateOutcome) -> dict[str, Any] | None:
+        viewer = _viewer_id(self)
+        for entry in obj.proposals.all():
+            if entry.proposed_by_id == viewer:
+                data = OutcomeProposalSerializer(entry, context=self.context).data
+                return cast(dict[str, Any], data)
+        return None
 
 
 class PromotionSerializer(ModelSerializer):
@@ -817,6 +868,13 @@ class GradingCandidateRosterSerializer(GradingCandidateSerializer):
         ),
     )
     next_action = serializers.SerializerMethodField()
+    can_propose = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may propose an outcome for this candidate now, "
+            "or revise their own: they are an instructor, the session is "
+            "locked and the decision not yet recorded."
+        ),
+    )
     can_be_finalised = serializers.SerializerMethodField(
         help_text=(
             "Whether a final decision can be recorded for this candidate now: "
@@ -873,6 +931,7 @@ class GradingCandidateRosterSerializer(GradingCandidateSerializer):
             "outcome",
             "promotion",
             "next_action",
+            "can_propose",
             "is_withdrawn",
             "can_be_finalised",
             "can_be_withdrawn_after_lock",
@@ -923,12 +982,25 @@ class GradingCandidateRosterSerializer(GradingCandidateSerializer):
             may_override=self.context["may_override_locked_session"],
         )
 
+    def get_can_propose(self, instance: GradingCandidate) -> bool:
+        # Asked once a row: next_action reads it too.
+        asked = self.context.setdefault("can_propose", {})
+        if instance.pk not in asked:
+            asked[instance.pk] = can_propose(instance, self.context["request"].user)
+        return bool(asked[instance.pk])
+
     @extend_schema_field(serializers.ChoiceField(choices=CandidateNextAction.choices))
     def get_next_action(self, instance: GradingCandidate) -> str:
         user = self.context["request"].user
+        outcome = getattr(instance, "outcome", None)
         return candidate_next_action(
             instance,
             can_make_final_decision=user.has_perm(FINAL_GRADING_DECISION_PERMISSION),
+            may_propose=self.get_can_propose(instance),
+            has_own_entry=outcome is not None
+            and any(
+                entry.proposed_by_id == user.pk for entry in outcome.proposals.all()
+            ),
         )
 
 

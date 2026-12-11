@@ -70,7 +70,7 @@ class CandidateNextAction(models.TextChoices):
     CONTINUE_ASSESSMENT = "CONTINUE_ASSESSMENT", "Continue assessment"
     VIEW_ASSESSMENT = "VIEW_ASSESSMENT", "View the assessment record"
     PROPOSE_OUTCOME = "PROPOSE_OUTCOME", "Propose an outcome"
-    REVIEW_PROPOSAL = "REVIEW_PROPOSAL", "Review the proposal"
+    REVIEW_PROPOSAL = "REVIEW_PROPOSAL", "Review the proposals"
     REVIEW_DECISION = "REVIEW_DECISION", "Review the decision"
     VIEW_DECISION = "VIEW_DECISION", "View the final decision"
     PROMOTION_LEDGER = "PROMOTION_LEDGER", "Promotion ledger"
@@ -81,7 +81,11 @@ def candidate_next_action(
     candidate: GradingCandidate,
     *,
     can_make_final_decision: bool,
+    may_propose: bool,
+    has_own_entry: bool,
 ) -> str:
+    """`may_propose` is outcome_services.can_propose for the viewer, and
+    `has_own_entry` whether the register already holds their proposal."""
     # A withdrawal ends the candidate's grading: their row offers nothing more.
     if candidate.is_withdrawn:
         return CandidateNextAction.NONE
@@ -115,10 +119,12 @@ def candidate_next_action(
     if outcome is not None and outcome.status == CandidateOutcome.Status.PROPOSED:
         if can_make_final_decision:
             return CandidateNextAction.REVIEW_DECISION
+        if may_propose and not has_own_entry:
+            return CandidateNextAction.PROPOSE_OUTCOME
         return CandidateNextAction.REVIEW_PROPOSAL
-    # An outcome can only be opened once the session is locked; until then the
-    # completed record can still be looked at.
-    if candidate.session.is_locked:
+    # An outcome can only be opened once the session is locked, by someone who
+    # may propose; until then the completed record can still be looked at.
+    if may_propose:
         return CandidateNextAction.PROPOSE_OUTCOME
     return CandidateNextAction.VIEW_ASSESSMENT
 

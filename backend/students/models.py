@@ -20,6 +20,13 @@ STUDENT_LEFT_MESSAGE = (
 YEARS_INACTIVE_BEFORE_LEFT = 5
 
 
+# A promotion or a DBN grading with its final decision fixed the rank.
+RANK_SET_BY_GRADING_MESSAGE = (
+    "This student's rank was set at a grading in KukGrade, so only a grading "
+    "changes it."
+)
+
+
 class StudentStatus(models.TextChoices):
     # A temporary break - injury, exams, travel - which blocks nothing.
     # Missing a grading never sets this: only a person does, deliberately.
@@ -163,10 +170,7 @@ class Student(models.Model):
         if stored:
             previous_rank_id = stored["current_rank_id"]
             if previous_rank_id != self.current_rank_id and self.promotions.exists():
-                errors["current_rank"] = [
-                    "Use the promotion workflow to change current rank after "
-                    "promotion history exists.",
-                ]
+                errors["current_rank"] = [RANK_SET_BY_GRADING_MESSAGE]
 
         if errors:
             raise ValidationError(errors)

@@ -4053,7 +4053,7 @@ export interface components {
             date_of_birth: string;
             current_rank: number;
             readonly current_rank_name: string;
-            /** @description Whether the viewer may correct this student's rank: only an administrator may. Still refused while they have a grading yet to reach its result. */
+            /** @description Whether the viewer may correct this student's rank: only an administrator may, and never once a grading in KukGrade set it. Still refused while they have a grading yet to reach its result. */
             readonly rank_can_change: boolean;
             status?: components["schemas"]["StudentStatusEnum"];
             readonly status_display: string;

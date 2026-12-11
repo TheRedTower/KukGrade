@@ -30,6 +30,7 @@ from gradings.locking import lock_sessions, lock_student
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import (
+    RANK_SET_BY_GRADING_MESSAGE,
     STUDENT_LEFT_MESSAGE,
     YEARS_INACTIVE_BEFORE_LEFT,
     PreviousWksaId,
@@ -89,6 +90,16 @@ def stripes_before_fixed(student_id: int) -> bool:
         from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
         outcome__status=CandidateOutcome.Status.FINALISED,
     ).exists()
+
+
+def rank_set_by_grading(student_id: int) -> bool:
+    """Whether a grading in KukGrade set the student's rank - a promotion, or
+    a DBN grading with its final decision - so it is never corrected by hand."""
+    from gradings.models import Promotion
+
+    return Promotion.objects.filter(
+        student=student_id
+    ).exists() or stripes_before_fixed(student_id)
 
 
 def stripes_before_refusal(
@@ -495,6 +506,8 @@ def update_student(
             raise ValidationError(
                 {"current_rank": ["Only an administrator can correct a rank."]},
             )
+        if rank_set_by_grading(locked.pk):
+            raise ValidationError({"current_rank": [RANK_SET_BY_GRADING_MESSAGE]})
         _check_registrations_still_in_session(locked.pk, registered_in, "current_rank")
         _check_rank_change(locked.pk)
 
@@ -511,7 +524,7 @@ def update_student(
         locked.date_of_birth = date_of_birth
     if current_rank is not None:
         if current_rank.pk != locked.current_rank_id:
-            _check_black_belt_stays(wksa_id or locked.wksa_id, current_rank)
+            _check_black_belt_stays(locked.wksa_id, current_rank)
         locked.current_rank = current_rank
     if status is not None and status != locked.status:
         locked.status = status
@@ -521,10 +534,10 @@ def update_student(
         and stripes_before is None
         and locked.stripes_before
         and current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
-        and not stripes_before_fixed(locked.pk)
     ):
         # A rank corrected away from DBN takes the stripes with it: only a
-        # DBN holds them, and the field is offered only for a DBN.
+        # DBN holds them, and the field is offered only for a DBN. Once a DBN
+        # grading fixed them the rank is not corrected (rank_set_by_grading).
         locked.stripes_before = 0
     if stripes_before is not None and stripes_before != locked.stripes_before:
         _check_registrations_still_in_session(

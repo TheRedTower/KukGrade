@@ -35,6 +35,7 @@ from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
 from students.services import (
     may_set_stripes_before,
+    rank_set_by_grading,
     stripes_before_fixed,
     student_has_history,
 )
@@ -396,8 +397,8 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
     rank_can_change = serializers.SerializerMethodField(
         help_text=(
             "Whether the viewer may correct this student's rank: only an "
-            "administrator may. Still refused while they have a grading yet "
-            "to reach its result."
+            "administrator may, and never once a grading in KukGrade set it. "
+            "Still refused while they have a grading yet to reach its result."
         ),
     )
     previous_wksa_ids = PreviousWksaIdSerializer(many=True, read_only=True)
@@ -487,7 +488,9 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
 
     def get_rank_can_change(self, obj: Student) -> bool:
         user = self.context["request"].user
-        return bool(user.has_perm(CORRECT_RANK_PERMISSION))
+        return bool(user.has_perm(CORRECT_RANK_PERMISSION)) and not (
+            rank_set_by_grading(obj.pk)
+        )
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:
         return wksa_ids.can_change(obj.wksa_id)

@@ -152,7 +152,7 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   the session summary reads "Stripe 3 · 82%".
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
 - A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
-- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once they have been promoted in KukGrade, or below black belt while they hold a black belt ID.
+- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once a grading in KukGrade has set it (a promotion, or a DBN grading with its final decision), or below black belt while they hold a black belt ID.
 - Search by name, ID (current or previous, with or without its hyphens), rank or status; filter by rank and status. See [Search](#search).
 
 ## The syllabus

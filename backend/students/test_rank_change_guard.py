@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 
 from accounts.models import User
 from audit.models import AuditAction, AuditEvent
-from gradings.models import GradingCandidate, Promotion
+from gradings.models import CandidateOutcome, GradingCandidate, Promotion
 from gradings.outcome_services import promote_candidate
 from gradings.testing import (
     auth_client,
@@ -20,7 +20,9 @@ from gradings.testing import (
     student,
     user,
 )
+from students.models import RANK_SET_BY_GRADING_MESSAGE
 from students.services import update_student
+from students.test_dbn_stripes import dbn_grading
 
 pytestmark = pytest.mark.django_db
 
@@ -149,7 +151,23 @@ def test_a_promoted_student_is_not_corrected_by_hand() -> None:
     with pytest.raises(ValidationError) as exc_info:
         update_student(built.student, current_rank=rank("BLUE"), actor=admin())
 
-    assert "Use the promotion workflow" in str(exc_info.value)
+    assert RANK_SET_BY_GRADING_MESSAGE in str(exc_info.value)
+    page = auth_client(
+        "rank-promoted-admin@example.com", role=User.Role.ADMINISTRATOR
+    ).get(f"/api/students/{built.student_id}/")
+    assert page.json()["rank_can_change"] is False
+
+
+def test_a_dbn_graded_in_kukgrade_is_not_corrected_by_hand() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    dbn_grading(dbn, final=CandidateOutcome.Outcome.FAIL)
+
+    with pytest.raises(ValidationError) as exc_info:
+        update_student(dbn, current_rank=rank("RED"), actor=admin())
+
+    assert RANK_SET_BY_GRADING_MESSAGE in str(exc_info.value)
+    dbn.refresh_from_db()
+    assert dbn.current_rank == rank("DAHN_BO")
 
 
 def test_a_black_belt_id_keeps_a_black_belt_rank() -> None:

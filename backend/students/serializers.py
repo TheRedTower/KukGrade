@@ -5,7 +5,11 @@ from typing import Any, cast
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from accounts.permissions import DELETE_STUDENT_PERMISSION, VIEW_OUTCOME_PERMISSION
+from accounts.permissions import (
+    CORRECT_RANK_PERMISSION,
+    DELETE_STUDENT_PERMISSION,
+    VIEW_OUTCOME_PERMISSION,
+)
 from gradings.models import (
     CandidateOutcome,
     LegacyAttendance,
@@ -31,6 +35,7 @@ from students import wksa_ids
 from students.models import PreviousWksaId, Student, StudentExtraInfo
 from students.services import (
     may_set_stripes_before,
+    rank_set_by_grading,
     stripes_before_fixed,
     student_has_history,
 )
@@ -389,6 +394,13 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "promotion or imported record)."
         ),
     )
+    rank_can_change = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may correct this student's rank: only an "
+            "administrator may, and never once a grading in KukGrade set it. "
+            "Still refused while they have a grading yet to reach its result."
+        ),
+    )
     previous_wksa_ids = PreviousWksaIdSerializer(many=True, read_only=True)
     extra_information = StudentExtraInfoSerializer(
         many=True,
@@ -429,6 +441,7 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "date_of_birth",
             "current_rank",
             "current_rank_name",
+            "rank_can_change",
             "status",
             "status_display",
             "status_changed_at",
@@ -471,6 +484,12 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             may_set_stripes_before(self.context["request"].user)
             and obj.current_rank.category == Rank.Category.BLACK_BELT_CANDIDATE
             and not stripes_before_fixed(obj.pk)
+        )
+
+    def get_rank_can_change(self, obj: Student) -> bool:
+        user = self.context["request"].user
+        return bool(user.has_perm(CORRECT_RANK_PERMISSION)) and not (
+            rank_set_by_grading(obj.pk)
         )
 
     def get_wksa_id_can_change(self, obj: Student) -> bool:

@@ -827,3 +827,17 @@ def test_eligible_for_session_follows_each_students_own_band_syllabus() -> None:
     eligible = set(roster_names(client, f"eligible_for_session={session.pk}"))
 
     assert eligible & {"123-4-541", "123-4-542"} == {"123-4-542"}
+
+
+def test_a_name_with_accents_is_kept_as_typed() -> None:
+    person = Student.objects.create(**student_kwargs())
+
+    response = auth_client("accent-editor@example.com").patch(
+        f"/api/students/{person.pk}/",
+        {"first_name": "José", "last_name": "Peña-Muñoz"},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    person.refresh_from_db()
+    assert person.full_name == "José Peña-Muñoz"

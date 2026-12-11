@@ -241,6 +241,7 @@ describe("Students registry screen (/students)", () => {
         return jsonResponse(200, {
           ...testStudents[0],
           wksa_id_can_change: true,
+          rank_can_change: false,
           previous_wksa_ids: [],
           extra_information: [],
         });
@@ -587,6 +588,7 @@ describe("Add student screen (/students/new)", () => {
         return jsonResponse(200, {
           id: 42,
           wksa_id_can_change: true,
+          rank_can_change: false,
           previous_wksa_ids: [],
           extra_information: [],
           wksa_id: "UK-9999",
@@ -833,6 +835,7 @@ describe("Student detail screen (/students/:id)", () => {
     id: 10,
     wksa_id: "UK-5001",
     wksa_id_can_change: true,
+    rank_can_change: false,
     previous_wksa_ids: [],
     extra_information: [],
     first_name: "Alex",
@@ -1283,6 +1286,7 @@ describe("Student detail screen (/students/:id)", () => {
             ...student,
             wksa_id: "A-20819",
             wksa_id_can_change: false,
+            rank_can_change: false,
             previous_wksa_ids: [{ wksa_id: testStudent.wksa_id }],
           };
           return jsonResponse(200, student);
@@ -1310,6 +1314,103 @@ describe("Student detail screen (/students/:id)", () => {
     // A mistyped ID of either form can be corrected.
     expect(await screen.findByLabelText("WKSA ID")).toBeEnabled();
     expect(screen.getByText("Correct a mistyped black belt ID. It never goes back to a student ID.")).toBeVisible();
+  });
+
+  it.each([true, false])("offers a rank correction only when the server allows it (%s)", async (allowed) => {
+    const sent: unknown[] = [];
+    stubFetch(
+      vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+        if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+        if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
+        if (url.includes("/api/ranks/")) {
+          return jsonResponse(200, { count: 3, next: null, previous: null, results: testRanks });
+        }
+        if (url.includes("/rank-history/")) {
+          return jsonResponse(200, { ...testStudent, student: 10, promotions: [] });
+        }
+        if (url.includes("/api/students/10/") && options?.method === "PATCH") {
+          sent.push(JSON.parse(options.body as string));
+          return jsonResponse(200, testStudent);
+        }
+        if (url.includes("/api/students/10/")) return jsonResponse(200, { ...testStudent, rank_can_change: allowed });
+        return jsonResponse(404, {});
+      }),
+    );
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Alex Carter" });
+    await user.click(screen.getByRole("button", { name: "Edit student" }));
+    await screen.findByRole("heading", { name: "Edit student record" });
+
+    if (!allowed) {
+      expect(screen.queryByLabelText("Current rank")).not.toBeInTheDocument();
+      return;
+    }
+    const select = screen.getByLabelText("Current rank");
+    await waitFor(() => expect(select).toHaveValue("2"));
+    await user.selectOptions(select, "Yellow Belt");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ current_rank: 3 });
+  });
+
+  it("says so when the ranks cannot be loaded for a correction", async () => {
+    stubFetch(
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+        if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
+        if (url.includes("/api/ranks/")) return jsonResponse(500, {});
+        if (url.includes("/rank-history/")) {
+          return jsonResponse(200, { ...testStudent, student: 10, promotions: [] });
+        }
+        if (url.includes("/api/students/10/")) return jsonResponse(200, { ...testStudent, rank_can_change: true });
+        return jsonResponse(404, {});
+      }),
+    );
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Alex Carter" });
+    await user.click(screen.getByRole("button", { name: "Edit student" }));
+
+    expect(await screen.findByText("The ranks could not be loaded. Reload the page to try again.")).toBeVisible();
+    expect(screen.getByLabelText("Current rank")).toBeDisabled();
+  });
+
+  it("shows a rank no longer in use as the one held, and does not send it back", async () => {
+    const sent: unknown[] = [];
+    const retired = { ...testStudent, current_rank: 99, current_rank_name: "Retired Belt", rank_can_change: true };
+    stubFetch(
+      vi.fn().mockImplementation(async (url: string, options?: RequestInit) => {
+        if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+        if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
+        if (url.includes("/api/ranks/")) {
+          return jsonResponse(200, { count: 3, next: null, previous: null, results: testRanks });
+        }
+        if (url.includes("/rank-history/")) {
+          return jsonResponse(200, { ...retired, student: 10, promotions: [] });
+        }
+        if (url.includes("/api/students/10/") && options?.method === "PATCH") {
+          sent.push(JSON.parse(options.body as string));
+          return jsonResponse(200, retired);
+        }
+        if (url.includes("/api/students/10/")) return jsonResponse(200, retired);
+        return jsonResponse(404, {});
+      }),
+    );
+    const user = userEvent.setup();
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "Alex Carter" });
+    await user.click(screen.getByRole("button", { name: "Edit student" }));
+    const select = await screen.findByLabelText("Current rank");
+    await waitFor(() => expect(select).toHaveDisplayValue("Retired Belt"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).not.toHaveProperty("current_rank");
   });
 
   it("announces edit-student field errors and associates them with their input", async () => {
@@ -1461,6 +1562,7 @@ describe("Stripes before KukGrade", () => {
     id: 10,
     wksa_id: "123-4-901",
     wksa_id_can_change: true,
+    rank_can_change: false,
     previous_wksa_ids: [],
     extra_information: [],
     first_name: "Robin",

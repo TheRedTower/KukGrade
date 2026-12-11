@@ -159,7 +159,8 @@ def test_a_rank_corrected_away_from_dbn_takes_the_stripes_with_it() -> None:
     dbn = student(current_rank=rank("DAHN_BO"))
     assert set_before(master(), dbn, 3).status_code == 200
 
-    moved = client_for(master()).patch(
+    # Only an administrator corrects a rank.
+    moved = client_for(administrator()).patch(
         f"/api/students/{dbn.pk}/", {"current_rank": rank("RED").pk}, format="json"
     )
 
@@ -210,3 +211,19 @@ def test_an_account_that_cannot_see_outcomes_never_sees_them() -> None:
 
     assert page["stripes"] is None
     assert page["stripes_before"] is None
+
+
+def test_resending_the_rank_keeps_the_stripes_of_a_promoted_dbn() -> None:
+    black_belt = student(current_rank=rank("JKN"))
+    Student.objects.filter(pk=black_belt.pk).update(stripes_before=2)
+    black_belt.refresh_from_db()
+
+    edited = client_for(user("stripes-resend@example.com")).patch(
+        f"/api/students/{black_belt.pk}/",
+        {"first_name": "Corwin", "current_rank": rank("JKN").pk},
+        format="json",
+    )
+
+    assert edited.status_code == 200, edited.content
+    black_belt.refresh_from_db()
+    assert black_belt.stripes_before == 2

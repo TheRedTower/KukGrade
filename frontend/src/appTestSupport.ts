@@ -351,8 +351,9 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
 }
 
 export const ABOUT = {
-  version: "0.4.3",
-  release: "0.4.3",
+  // A made-up server version, unlike the app's own, so a test can tell the two apart.
+  version: "9.9.9",
+  release: "9.9.9",
   commit: "5198f1b",
   built_at: "2026-10-21T09:30:00Z",
   time_zone: "Europe/London",

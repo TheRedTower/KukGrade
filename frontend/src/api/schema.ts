@@ -2630,6 +2630,10 @@ export interface components {
             readonly can_download_summary: boolean;
             /** @description Whether grading sheets can be printed for its candidates: the session is a draft or open. */
             readonly can_print_grading_sheets: boolean;
+            /** @description Whether the requesting user may change its title, date, location and notes now: while draft or open, anyone who runs gradings; once locked, an administrator or an override holder; never once completed or cancelled. The date also needs `can_change_date`. */
+            readonly can_edit_details: boolean;
+            /** @description Whether its date may still change: nobody is registered yet, withdrawn or not. Only meaningful while `can_edit_details`. */
+            readonly can_change_date: boolean;
         };
         GradingSessionRequest: {
             title: string;

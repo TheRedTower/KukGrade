@@ -25,6 +25,8 @@ import { CandidateDialogs } from "./CandidateDialogs";
 import { SessionActionsMenu } from "./SessionActionsMenu";
 import { SessionCandidatesSection } from "./SessionCandidatesSection";
 import { SessionConfirmDialog, type SessionConfirm } from "./SessionConfirmDialog";
+import { SessionEditDialog } from "./SessionEditDialog";
+import { useServerForm } from "./forms";
 import { SessionStatusBadge } from "./StatusBadge";
 import "./GradingSessions.css";
 import { buttonClass } from "./buttonClass";
@@ -78,7 +80,8 @@ export function GradingSessionDetailScreen(): React.ReactElement {
   // menu. What it offers is the server's to say (SessionActionsMenu).
   const hasSessionActions = Boolean(
     session &&
-    (session.can_open ||
+    (session.can_edit_details ||
+      session.can_open ||
       session.can_lock ||
       session.can_complete ||
       session.can_cancel ||
@@ -99,26 +102,60 @@ export function GradingSessionDetailScreen(): React.ReactElement {
   }, [hasSessionActions]);
   const cancelReasonRequired = Boolean(session?.cancel_reason_required);
 
+  // This session and its roster, read again: after a refused change the
+  // grading may have moved on meanwhile, so what the page offers is refreshed.
+  const refreshSession = () => {
+    void queryClient.invalidateQueries({ queryKey: keys.gradingSessions.detail(sessionId) });
+    void queryClient.invalidateQueries({ queryKey: keys.gradingCandidates.session(sessionId) });
+  };
+
+  const storeSession = (updated: GradingSession) => {
+    // The response is the new state of this session; every list that
+    // summarises it (the current and upcoming sessions, the years, the
+    // pages, the move targets) needs refetching, but not this session.
+    queryClient.setQueryData(keys.gradingSessions.detail(sessionId), updated);
+    void queryClient.invalidateQueries({
+      queryKey: keys.gradingSessions.all(),
+      predicate: (query) => query.queryKey[1] !== "detail",
+    });
+  };
+
+  const showUpdated = (updated: GradingSession) => {
+    storeSession(updated);
+    // What each candidate's row offers next depends on the session's status
+    // (locking opens proposing), and the server names it, so the roster is
+    // read again.
+    void queryClient.invalidateQueries({ queryKey: keys.gradingCandidates.session(sessionId) });
+  };
+
   const updateSessionMutation = useMutation({
     mutationFn: (payload: Parameters<typeof updateGradingSession>[1]) => updateGradingSession(sessionId, payload),
     onSuccess: (updated: GradingSession) => {
-      // The response is the new state of this session; every list that
-      // summarises it (the current and upcoming sessions, the years, the
-      // pages, the move targets) needs refetching, but not this session.
-      queryClient.setQueryData(keys.gradingSessions.detail(sessionId), updated);
-      void queryClient.invalidateQueries({
-        queryKey: keys.gradingSessions.all(),
-        predicate: (query) => query.queryKey[1] !== "detail",
-      });
-      // What each candidate's row offers next depends on the session's status
-      // (locking opens proposing), and the server names it, so the roster is
-      // read again.
-      void queryClient.invalidateQueries({ queryKey: keys.gradingCandidates.session(sessionId) });
+      showUpdated(updated);
       setConfirm(null);
       setCancellationReason("");
       setActionError(null);
     },
-    onError: (err: unknown) => setActionError(errorMessage(err, "The grading session could not be updated.")),
+    onError: (err: unknown) => {
+      setActionError(errorMessage(err, "The grading session could not be updated."));
+      refreshSession();
+    },
+  });
+
+  // The title, date and location, in their own dialog with its own errors.
+  const [editingDetails, setEditingDetails] = useState(false);
+  const detailsForm = useServerForm(["title", "grading_date", "location"]);
+  const detailsMutation = useMutation({
+    mutationFn: (payload: Parameters<typeof updateGradingSession>[1]) => updateGradingSession(sessionId, payload),
+    onSuccess: (updated: GradingSession) => {
+      showUpdated(updated);
+      setEditingDetails(false);
+      setActionError(null);
+    },
+    onError: (err) => {
+      detailsForm.handle(err, "The grading's details could not be saved.");
+      refreshSession();
+    },
   });
 
   // Archiving or restoring changes what the lists show, never the session.
@@ -126,11 +163,7 @@ export function GradingSessionDetailScreen(): React.ReactElement {
     mutationFn: (action: "ARCHIVE" | "RESTORE") =>
       action === "ARCHIVE" ? archiveGradingSession(sessionId) : restoreGradingSession(sessionId),
     onSuccess: (updated: GradingSession) => {
-      queryClient.setQueryData(keys.gradingSessions.detail(sessionId), updated);
-      void queryClient.invalidateQueries({
-        queryKey: keys.gradingSessions.all(),
-        predicate: (query) => query.queryKey[1] !== "detail",
-      });
+      storeSession(updated);
       setConfirm(null);
       setActionError(null);
     },
@@ -220,14 +253,18 @@ export function GradingSessionDetailScreen(): React.ReactElement {
     );
   }
 
-  const handleAction = (action: SessionAction) => {
+  const closeMenu = () => {
     menu.setOpen(false);
-    setActionError(null);
     // The dropdown (and the menu item just clicked) unmounts in the same
-    // render as the confirm modal mounting, so useDialogFocus would capture
+    // render as a dialog mounting, so useDialogFocus would capture
     // document.body as "previously focused" unless focus is moved onto the
     // still-mounted trigger button before that happens.
     menu.buttonRef.current?.focus();
+  };
+
+  const handleAction = (action: SessionAction) => {
+    closeMenu();
+    setActionError(null);
     setConfirm({ action, ...confirmDetails(action, session, session.candidate_count ?? 0) });
   };
 
@@ -277,13 +314,15 @@ export function GradingSessionDetailScreen(): React.ReactElement {
                 user={currentUser}
                 menu={menu}
                 onAction={handleAction}
+                onEditDetails={() => {
+                  closeMenu();
+                  detailsForm.reset();
+                  setEditingDetails(true);
+                }}
                 preparingSummary={download.isPending}
                 onDownloadSummary={() =>
                   download.mutate(() => downloadSessionSummary(session.id), {
-                    onSettled: () => {
-                      menu.setOpen(false);
-                      menu.buttonRef.current?.focus();
-                    },
+                    onSettled: closeMenu,
                   })
                 }
               />
@@ -313,10 +352,7 @@ export function GradingSessionDetailScreen(): React.ReactElement {
         nameOf={(candidateId) =>
           enrichedCandidates.find((item) => item.candidate.id === candidateId)?.candidate.student_display_name
         }
-        onRefresh={() => {
-          void queryClient.invalidateQueries({ queryKey: keys.gradingSessions.detail(sessionId) });
-          void queryClient.invalidateQueries({ queryKey: keys.gradingCandidates.session(sessionId) });
-        }}
+        onRefresh={refreshSession}
       />
 
       {session.archived_at && (
@@ -372,9 +408,20 @@ export function GradingSessionDetailScreen(): React.ReactElement {
 
       <SessionNotes
         notes={session.notes}
+        editable={session.can_edit_details}
         saving={updateSessionMutation.isPending}
         onSave={(notes, saved) => updateSessionMutation.mutate({ notes }, { onSuccess: saved })}
       />
+
+      {editingDetails && (
+        <SessionEditDialog
+          session={session}
+          form={detailsForm}
+          saving={detailsMutation.isPending}
+          onSave={(changes) => detailsMutation.mutate(changes)}
+          onClose={() => setEditingDetails(false)}
+        />
+      )}
 
       {confirm && (
         <SessionConfirmDialog

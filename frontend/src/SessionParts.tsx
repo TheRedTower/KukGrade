@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
 import type { GradingSession, GradingSessionStatus } from "./api";
@@ -14,6 +14,8 @@ import { AssessmentBadge, OutcomeBadge } from "./StatusBadge";
 import { CandidateRanks } from "./RankTransition";
 import { ArrowRightIcon, CheckIcon, PencilIcon } from "./Icons";
 import { cx } from "./cx";
+import { ErrorText } from "./ErrorText";
+import { SESSION_CLOSED } from "./forms";
 
 /** A session's candidate with their assessment and outcome, as the session page shows them. */
 /** What a candidate's row offers next: a link, the proposal drawer, or nothing (no url). */
@@ -66,15 +68,19 @@ export function SessionLifecycle({ status = "DRAFT" }: { status?: GradingSession
 /** The session's notes, read, or edited in place; `saved` closes the editor once they are kept. */
 export function SessionNotes({
   notes,
+  editable,
   saving,
   onSave,
 }: {
   notes: string | null | undefined;
+  /** The server's word: notes change only while the grading's details may. */
+  editable: boolean;
   saving: boolean;
   onSave: (notes: string, saved: () => void) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const closedId = useId();
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -91,7 +97,7 @@ export function SessionNotes({
             </h2>
             <p className="gsd-notes-sub subtext">Everyone who can open this grading can read these notes.</p>
           </div>
-          {!editing && (
+          {editable && !editing && (
             <Button
               variant="ghost"
               small
@@ -115,10 +121,14 @@ export function SessionNotes({
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Enter notes, observations, or logistics for this grading session…"
                 rows={4}
+                readOnly={!editable}
+                aria-describedby={editable ? undefined : closedId}
                 data-testid="gsd-notes-textarea"
               />
+              {/* Locked or finished meanwhile: what was typed stays, to copy, but is not saved. */}
+              {!editable && <ErrorText id={closedId}>{SESSION_CLOSED}</ErrorText>}
               <div className="action-row gsd-notes-actions">
-                <Button type="submit" variant="primary" disabled={saving} data-testid="gsd-save-notes-btn">
+                <Button type="submit" variant="primary" disabled={saving || !editable} data-testid="gsd-save-notes-btn">
                   {saving ? "Saving…" : "Save notes"}
                 </Button>
                 <Button

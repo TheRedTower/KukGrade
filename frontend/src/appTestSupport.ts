@@ -97,7 +97,7 @@ export const CHOICES: Choices = {
     {
       value: "can_override_locked_session",
       label: "Override locked sessions",
-      description: "Allow this user to withdraw candidates from, or cancel, a locked session.",
+      description: "Allow this user to withdraw candidates from, cancel, or change the details of a locked session.",
       grantable_to: ["instructor", "administrator"],
     },
     {
@@ -340,17 +340,20 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
     marking_begun: status !== "DRAFT",
     results_open: status === "LOCKED" || status === "COMPLETED",
     has_recorded_work: false,
+    // A locked grading always has candidates, so its date is fixed.
+    can_change_date: roster,
     can_open: status === "DRAFT",
     can_lock: status === "OPEN",
     can_complete: status === "LOCKED",
     can_cancel: roster || (status === "LOCKED" && withOverride),
+    can_edit_details: roster || (status === "LOCKED" && withOverride),
     cancel_reason_required: status === "LOCKED",
   };
 }
 
 export const ABOUT = {
-  version: "0.4.3",
-  release: "0.4.3",
+  version: "0.4.4",
+  release: "0.4.4",
   commit: "5198f1b",
   built_at: "2026-10-21T09:30:00Z",
   time_zone: "Europe/London",

@@ -2245,13 +2245,12 @@ export interface components {
             readonly candidate: number;
             readonly status: components["schemas"]["CandidateOutcomeStatusEnum"];
             readonly status_display: string;
-            readonly proposed_outcome: (components["schemas"]["CandidateOutcomeOutcomeEnum"] | components["schemas"]["NullEnum"]) | null;
-            readonly proposed_outcome_display: string | null;
-            /** @description Who proposed by is, as the record names them: their rank then and their name. */
-            readonly proposed_by_name: string;
-            /** Format: date-time */
-            readonly proposed_at: string | null;
-            readonly proposal_notes: string;
+            /** @description Every instructor's proposal, most senior rank first; within a rank, the first proposed first. */
+            readonly proposals: components["schemas"]["OutcomeProposal"][];
+            /** @description Whether the proposals name more than one outcome. */
+            readonly proposals_disagree: boolean;
+            /** @description The viewer's own proposal, or null if they have made none. */
+            readonly my_proposal: components["schemas"]["OutcomeProposal"] | null;
             readonly final_outcome: (components["schemas"]["CandidateOutcomeOutcomeEnum"] | components["schemas"]["NullEnum"]) | null;
             /** @description Null until the final decision is recorded. */
             readonly final_outcome_display: string | null;
@@ -2516,6 +2515,8 @@ export interface components {
             /** @description The promotion recorded for this candidate, when they have one and the viewer may see promotions; otherwise null. */
             readonly promotion: components["schemas"]["Promotion"] | null;
             readonly next_action: components["schemas"]["NextActionEnum"];
+            /** @description Whether the viewer may propose an outcome for this candidate now, or revise their own: they are an instructor, the session is locked and the decision not yet recorded. */
+            readonly can_propose: boolean;
             /** @description Whether the candidate was taken out of the grading. */
             readonly is_withdrawn: boolean;
             /** @description Whether a final decision can be recorded for this candidate now: their outcome is proposed in a locked session. Whether the viewer may make it is their own authority. */
@@ -3424,7 +3425,7 @@ export interface components {
          *     * `CONTINUE_ASSESSMENT` - Continue assessment
          *     * `VIEW_ASSESSMENT` - View the assessment record
          *     * `PROPOSE_OUTCOME` - Propose an outcome
-         *     * `REVIEW_PROPOSAL` - Review the proposal
+         *     * `REVIEW_PROPOSAL` - Review the proposals
          *     * `REVIEW_DECISION` - Review the decision
          *     * `VIEW_DECISION` - View the final decision
          *     * `PROMOTION_LEDGER` - Promotion ledger
@@ -3462,6 +3463,18 @@ export interface components {
         OutcomeChoice: {
             value: components["schemas"]["CandidateOutcomeOutcomeEnum"];
             label: string;
+        };
+        OutcomeProposal: {
+            readonly id: number;
+            readonly proposed_outcome: components["schemas"]["CandidateOutcomeOutcomeEnum"];
+            readonly proposed_outcome_display: string;
+            /** @description Who proposed by is, as the record names them: their rank then and their name. */
+            readonly proposed_by_name: string;
+            /** Format: date-time */
+            readonly proposed_at: string;
+            readonly proposal_notes: string;
+            /** @description Whether this is the viewer's own proposal. */
+            readonly is_mine: boolean;
         };
         PaginatedAgeBandList: {
             /** @example 123 */

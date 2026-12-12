@@ -27,7 +27,11 @@ from gradings.models import (
     CandidateOutcome,
     GradingCandidate,
 )
-from gradings.service_support import each_independently, unique_violation_on
+from gradings.service_support import (
+    each_independently,
+    register_entries,
+    unique_violation_on,
+)
 from kukgrade import kept
 from syllabus.models import AgeBand
 from syllabus.services import (
@@ -95,6 +99,7 @@ def delete_candidate_assessment(
     blocker = assessment_deletion_blocker(locked)
     if blocker is not None:
         raise ValidationError(blocker)
+    discarded_proposals = register_entries(outcome) if outcome is not None else []
     if outcome is not None:
         kept.bypass_delete(
             CandidateOutcome.objects.filter(pk=outcome.pk),
@@ -113,6 +118,7 @@ def delete_candidate_assessment(
         metadata={
             "status": locked.status,
             "had_outcome": outcome is not None,
+            "discarded_proposals": discarded_proposals,
             **grading_context(locked.candidate),
         },
     )

@@ -73,14 +73,19 @@ _RUN_GRADINGS = Grant(
         ("gradings", "add_candidateassessment"),
         ("gradings", "change_candidateassessment"),
         ("gradings", "change_candidateassessmentitem"),
+        # Recording a decision and promoting change the outcome; each also
+        # needs its own per-user authority (accounts.permissions).
+        ("gradings", "change_candidateoutcome"),
     ),
 )
 
+# Only an instructor proposes: an administrator account has no rank, and the
+# register is ordered by rank (owner, 2026-12-10).
 _PROPOSE = Grant(
     "Propose or revise an outcome",
     (
-        ("gradings", "add_candidateoutcome"),
-        ("gradings", "change_candidateoutcome"),
+        ("gradings", "add_outcomeproposal"),
+        ("gradings", "change_outcomeproposal"),
     ),
 )
 
@@ -134,7 +139,8 @@ _CORRECT_RANK = Grant(
     (("students", "correct_student_rank"),),
 )
 
-SHARED_GRANTS: tuple[Grant, ...] = (_VIEW, _RUN_GRADINGS, _PROPOSE)
+SHARED_GRANTS: tuple[Grant, ...] = (_VIEW, _RUN_GRADINGS)
+INSTRUCTOR_GRANTS: tuple[Grant, ...] = (_PROPOSE,)
 ADMINISTRATOR_GRANTS: tuple[Grant, ...] = (
     _USER_ADMINISTRATION,
     _IMPORT,
@@ -143,7 +149,7 @@ ADMINISTRATOR_GRANTS: tuple[Grant, ...] = (
 )
 
 ROLE_GRANTS: dict[str, tuple[Grant, ...]] = {
-    INSTRUCTOR_GROUP: SHARED_GRANTS,
+    INSTRUCTOR_GROUP: SHARED_GRANTS + INSTRUCTOR_GRANTS,
     ADMINISTRATOR_GROUP: SHARED_GRANTS + ADMINISTRATOR_GRANTS,
 }
 

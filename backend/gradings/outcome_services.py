@@ -35,10 +35,15 @@ from gradings.models import (
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
+    OutcomeProposal,
     Promotion,
     StagedDecision,
 )
-from gradings.service_support import each_independently, unique_violation_on
+from gradings.service_support import (
+    each_independently,
+    register_entries,
+    unique_violation_on,
+)
 from gradings.services import NO_NEXT_RANK_MESSAGE, get_next_active_rank
 from ranks.models import Rank
 from students import wksa_ids
@@ -104,6 +109,46 @@ def validate_candidate_outcome_creation(candidate: GradingCandidate) -> None:
         )
 
 
+# Only an instructor proposes: the register is ordered by the rank each
+# proposer held (owner, 2026-12-10); an administrator account has none.
+# Adding one's proposal and revising it are one grant (accounts.groups).
+PROPOSE_PERMISSIONS = (
+    "gradings.add_outcomeproposal",
+    "gradings.change_outcomeproposal",
+)
+INSTRUCTOR_ONLY_MESSAGE = "Only an instructor can propose an outcome."
+
+
+def validate_can_propose(candidate: GradingCandidate, actor: User) -> None:
+    """The one statement of whether `actor` may propose for `candidate` now:
+    the service asks it before writing and the screens through `can_propose`."""
+    if actor.role != User.Role.INSTRUCTOR or not actor.has_perms(PROPOSE_PERMISSIONS):
+        raise ValidationError({"actor": [INSTRUCTOR_ONLY_MESSAGE]})
+    outcome = getattr(candidate, "outcome", None)
+    if outcome is None:
+        validate_candidate_outcome_creation(candidate)
+        return
+    validate_outcome_assessment_state(outcome)
+    if outcome.status == CandidateOutcome.Status.FINALISED:
+        raise ValidationError(
+            {"status": ["A final decision cannot be proposed again."]},
+        )
+    # As for the first proposal: once the session is cancelled or completed,
+    # nothing about its outcomes moves.
+    if candidate.session.status != GradingSession.Status.LOCKED:
+        raise ValidationError(
+            {"session": ["Outcomes can only be proposed in locked sessions."]},
+        )
+
+
+def can_propose(candidate: GradingCandidate, actor: User) -> bool:
+    try:
+        validate_can_propose(candidate, actor)
+    except ValidationError:
+        return False
+    return True
+
+
 @transaction.atomic
 def propose_for_candidate(
     candidate: GradingCandidate,
@@ -111,33 +156,40 @@ def propose_for_candidate(
     proposal_notes: str,
     actor: User,
 ) -> CandidateOutcome:
-    """Propose an outcome for a candidate in one step.
+    """Propose an outcome for a candidate, or revise your own proposal.
 
-    The candidate's outcome record is born with the first proposal and revised
-    by later ones, decided under the session lock so two proposals arriving
-    together cannot both try to open it. A record never exists without one.
+    Each instructor has their own entry in the candidate's register; nobody's
+    replaces another's. The outcome record is born with the first entry,
+    under the session lock, so two proposals arriving together cannot both
+    try to open it. A record never exists without an entry.
     """
     locked_candidate = lock_candidate(candidate.pk)
-    existing = CandidateOutcome.objects.filter(candidate=locked_candidate).first()
-    if existing is not None:
-        return propose_candidate_outcome(
-            existing,
-            proposed_outcome,
-            proposal_notes,
-            actor,
-        )
-    validate_candidate_outcome_creation(locked_candidate)
+    validate_can_propose(locked_candidate, actor)
     _validate_outcome_choice(proposed_outcome, "proposed_outcome")
+    outcome = getattr(locked_candidate, "outcome", None) or _open_outcome(
+        locked_candidate, actor
+    )
+    entry = outcome.proposals.filter(proposed_by=actor).first()
+    before = _proposal_facts(entry)
+    if entry is None:
+        entry = OutcomeProposal(outcome=outcome, proposed_by=actor)
+    # The rank they hold now orders the register; a later promotion does not.
+    entry.rank = actor.rank
+    entry.proposed_by_title = title_of(actor)
+    entry.proposed_outcome = proposed_outcome
+    entry.proposal_notes = proposal_notes
+    entry.proposed_at = timezone.now()
+    entry.save()
+    _record_proposal(outcome, before, _proposal_facts(entry), actor)
+    return outcome
+
+
+def _open_outcome(candidate: GradingCandidate, actor: User) -> CandidateOutcome:
     try:
         outcome = CandidateOutcome.objects.create(
-            candidate=locked_candidate,
-            assessment=locked_candidate.assessment,
+            candidate=candidate,
+            assessment=candidate.assessment,
             status=CandidateOutcome.Status.PROPOSED,
-            proposed_outcome=proposed_outcome,
-            proposal_notes=proposal_notes,
-            proposed_by=actor,
-            proposed_by_title=title_of(actor),
-            proposed_at=timezone.now(),
         )
     except IntegrityError as exc:
         if not unique_violation_on(exc, CandidateOutcome):
@@ -148,11 +200,10 @@ def propose_for_candidate(
     record(
         AuditAction.OUTCOME_CREATED,
         outcome,
-        f"Outcome record opened for {student_label(locked_candidate.student)}.",
+        f"Outcome record opened for {student_label(candidate.student)}.",
         actor=actor,
-        metadata=grading_context(locked_candidate),
+        metadata=grading_context(candidate),
     )
-    _record_proposal(outcome, None, actor)
     return outcome
 
 
@@ -161,90 +212,39 @@ def _validate_outcome_choice(value: str, field_name: str) -> None:
         raise ValidationError({field_name: ["That is not a valid outcome."]})
 
 
+def _proposal_facts(entry: OutcomeProposal | None) -> dict[str, str | None]:
+    if entry is None:
+        return {"proposed_outcome": None, "proposal_notes": "", "proposed_by": None}
+    return {
+        "proposed_outcome": entry.proposed_outcome,
+        "proposal_notes": entry.proposal_notes,
+        "proposed_by": str(entry.proposed_by_id),
+    }
+
+
 def _record_proposal(
     outcome: CandidateOutcome,
-    previous: dict[str, str | None] | None,
+    before: dict[str, str | None],
+    after: dict[str, str | None],
     actor: User,
 ) -> None:
-    # `before` is what makes a disagreement visible: without it the Master
-    # sees only the latest proposal and no sign it ever said anything else.
-    before = previous or {
-        "proposed_outcome": None,
-        "proposal_notes": "",
-        "proposed_by": None,
-    }
+    # The proposer's own entry before and after: what they said earlier stays
+    # visible in the log; the note is recorded only as changed.
     record(
         AuditAction.OUTCOME_PROPOSED,
         outcome,
         (
-            f"Outcome proposed as {_outcome_label(outcome.proposed_outcome)}"
+            f"Outcome proposed as {_outcome_label(after['proposed_outcome'])}"
             + (
-                f", revising an earlier {_outcome_label(before['proposed_outcome'])}."
+                ", revising their earlier "
+                f"{_outcome_label(before['proposed_outcome'])}."
                 if before["proposed_outcome"]
                 else "."
             )
         ),
         actor=actor,
-        metadata={
-            **changes(
-                before,
-                {
-                    "proposed_outcome": outcome.proposed_outcome,
-                    "proposal_notes": outcome.proposal_notes,
-                    "proposed_by": str(actor.pk),
-                },
-            ),
-            **grading_context(outcome.candidate),
-        },
+        metadata={**changes(before, after), **grading_context(outcome.candidate)},
     )
-
-
-@transaction.atomic
-def propose_candidate_outcome(
-    outcome: CandidateOutcome,
-    proposed_outcome: str,
-    proposal_notes: str,
-    actor: User,
-) -> CandidateOutcome:
-    locked_outcome = lock_outcome(outcome.pk)
-    validate_outcome_assessment_state(locked_outcome)
-    if locked_outcome.status == CandidateOutcome.Status.FINALISED:
-        raise ValidationError(
-            {"status": ["A final decision cannot be proposed again."]},
-        )
-    # As for the first proposal: once the session is cancelled or completed,
-    # nothing about its outcomes moves.
-    if locked_outcome.candidate.session.status != GradingSession.Status.LOCKED:
-        raise ValidationError(
-            {"session": ["Outcomes can only be proposed in locked sessions."]},
-        )
-    _validate_outcome_choice(proposed_outcome, "proposed_outcome")
-
-    previous_proposal = {
-        "proposed_outcome": locked_outcome.proposed_outcome,
-        "proposal_notes": locked_outcome.proposal_notes,
-        "proposed_by": (
-            str(locked_outcome.proposed_by_id)
-            if locked_outcome.proposed_by_id
-            else None
-        ),
-    }
-
-    locked_outcome.proposed_outcome = proposed_outcome
-    locked_outcome.proposal_notes = proposal_notes
-    locked_outcome.proposed_by = actor
-    locked_outcome.proposed_by_title = title_of(actor)
-    locked_outcome.proposed_at = timezone.now()
-    locked_outcome.final_outcome = None
-    locked_outcome.decided_by = None
-    locked_outcome.decided_by_title = ""
-    locked_outcome.decided_at = None
-    locked_outcome.decision_notes = ""
-    locked_outcome.conditional_requirements = ""
-    locked_outcome.status = CandidateOutcome.Status.PROPOSED
-    locked_outcome.save()
-    _record_proposal(locked_outcome, previous_proposal, actor)
-    return locked_outcome
 
 
 def validate_final_decision_actor(actor: User) -> None:
@@ -272,7 +272,8 @@ def validate_outcome_can_be_finalised(outcome: CandidateOutcome) -> None:
         raise ValidationError(
             {"session": ["Final decisions can only be made in locked sessions."]},
         )
-    if outcome.proposed_outcome is None:
+    # Read from the prefetched register when there is one.
+    if not outcome.proposals.all():
         raise ValidationError(
             {"proposed_outcome": ["Proposed outcome is required before finalisation."]},
         )
@@ -320,6 +321,8 @@ def finalise_candidate_outcome(
     locked_outcome.decided_at = timezone.now()
     locked_outcome.status = CandidateOutcome.Status.FINALISED
     locked_outcome.save()
+    proposals = register_entries(locked_outcome)
+    agreeing = sum(entry["outcome"] == final_outcome for entry in proposals)
     record(
         AuditAction.OUTCOME_FINALISED,
         locked_outcome,
@@ -327,17 +330,17 @@ def finalise_candidate_outcome(
             f"Final decision {_outcome_label(final_outcome)} recorded for "
             f"{student_label(locked_outcome.candidate.student)}"
             + (
-                ", overriding a proposed "
-                f"{_outcome_label(locked_outcome.proposed_outcome)}."
-                if locked_outcome.proposed_outcome != final_outcome
-                else "."
+                f", as {agreeing} of {len(proposals)} "
+                f"proposal{'' if len(proposals) == 1 else 's'}."
+                if agreeing
+                else ", overriding every proposal."
             )
         ),
         actor=actor,
         metadata={
-            "proposed_outcome": locked_outcome.proposed_outcome,
+            "proposals": proposals,
             "final_outcome": final_outcome,
-            "overrode_proposal": locked_outcome.proposed_outcome != final_outcome,
+            "overrode_proposal": not agreeing,
             **grading_context(locked_outcome.candidate),
         },
     )

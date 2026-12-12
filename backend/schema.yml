@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KukGrade API
-  version: 0.4.4
+  version: 0.5.0
   description: Grading management API for Kuk Sool Won instructors and administrators.
 paths:
   /api/about/:
@@ -4638,29 +4638,23 @@ components:
         status_display:
           type: string
           readOnly: true
-        proposed_outcome:
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutcomeProposal'
           readOnly: true
+          description: Every instructor's proposal, most senior rank first; within
+            a rank, the first proposed first.
+        proposals_disagree:
+          type: boolean
+          readOnly: true
+          description: Whether the proposals name more than one outcome.
+        my_proposal:
+          allOf:
+          - $ref: '#/components/schemas/OutcomeProposal'
           nullable: true
-          oneOf:
-          - $ref: '#/components/schemas/CandidateOutcomeOutcomeEnum'
-          - $ref: '#/components/schemas/NullEnum'
-        proposed_outcome_display:
-          type: string
           readOnly: true
-          nullable: true
-        proposed_by_name:
-          type: string
-          readOnly: true
-          description: 'Who proposed by is, as the record names them: their rank then
-            and their name.'
-        proposed_at:
-          type: string
-          format: date-time
-          readOnly: true
-          nullable: true
-        proposal_notes:
-          type: string
-          readOnly: true
+          description: The viewer's own proposal, or null if they have made none.
         final_outcome:
           readOnly: true
           nullable: true
@@ -4697,11 +4691,9 @@ components:
       - final_outcome
       - final_outcome_display
       - id
-      - proposal_notes
-      - proposed_at
-      - proposed_by_name
-      - proposed_outcome
-      - proposed_outcome_display
+      - my_proposal
+      - proposals
+      - proposals_disagree
       - status
       - status_display
     CandidateOutcomeFinaliseRequest:
@@ -5300,6 +5292,12 @@ components:
           allOf:
           - $ref: '#/components/schemas/NextActionEnum'
           readOnly: true
+        can_propose:
+          type: boolean
+          readOnly: true
+          description: 'Whether the viewer may propose an outcome for this candidate
+            now, or revise their own: they are an instructor, the session is locked
+            and the decision not yet recorded.'
         is_withdrawn:
           type: boolean
           readOnly: true
@@ -5353,6 +5351,7 @@ components:
       - can_download_record
       - can_prepare_assessment
       - can_print_grading_sheet
+      - can_propose
       - from_rank
       - from_rank_name
       - id
@@ -7453,7 +7452,7 @@ components:
         * `CONTINUE_ASSESSMENT` - Continue assessment
         * `VIEW_ASSESSMENT` - View the assessment record
         * `PROPOSE_OUTCOME` - Propose an outcome
-        * `REVIEW_PROPOSAL` - Review the proposal
+        * `REVIEW_PROPOSAL` - Review the proposals
         * `REVIEW_DECISION` - Review the decision
         * `VIEW_DECISION` - View the final decision
         * `PROMOTION_LEDGER` - Promotion ledger
@@ -7510,6 +7509,43 @@ components:
       required:
       - label
       - value
+    OutcomeProposal:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        proposed_outcome:
+          allOf:
+          - $ref: '#/components/schemas/CandidateOutcomeOutcomeEnum'
+          readOnly: true
+        proposed_outcome_display:
+          type: string
+          readOnly: true
+        proposed_by_name:
+          type: string
+          readOnly: true
+          description: 'Who proposed by is, as the record names them: their rank then
+            and their name.'
+        proposed_at:
+          type: string
+          format: date-time
+          readOnly: true
+        proposal_notes:
+          type: string
+          readOnly: true
+        is_mine:
+          type: boolean
+          readOnly: true
+          description: Whether this is the viewer's own proposal.
+      required:
+      - id
+      - is_mine
+      - proposal_notes
+      - proposed_at
+      - proposed_by_name
+      - proposed_outcome
+      - proposed_outcome_display
     PaginatedAgeBandList:
       type: object
       required:

@@ -37,6 +37,7 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     LegacyGradingRecord,
+    OutcomeProposal,
     Promotion,
 )
 from gradings.read_models import READINESS_PERCENT
@@ -144,7 +145,7 @@ def test_the_locked_grading_waits_for_the_masters_decision() -> None:
     assert outcomes.count() == 6
     assert not outcomes.filter(status=CandidateOutcome.Status.FINALISED).exists()
     proposed = set(
-        outcomes.filter(status=CandidateOutcome.Status.PROPOSED).values_list(
+        OutcomeProposal.objects.filter(outcome__in=outcomes).values_list(
             "proposed_outcome",
             flat=True,
         ),
@@ -153,10 +154,31 @@ def test_the_locked_grading_waits_for_the_masters_decision() -> None:
 
 
 @pytest.mark.django_db
+def test_the_master_sees_one_register_where_the_instructors_disagree() -> None:
+    session = session_named("Spring Grading")
+    dbn = GradingCandidate.objects.get(session=session, from_rank__code="DAHN_BO")
+    client = sign_in("master@demo.example.com")
+
+    outcome = client.get(f"/api/gradings/candidates/{dbn.pk}/").json()["outcome"]
+
+    assert [entry["proposed_by_name"] for entry in outcome["proposals"]] == [
+        "PKJN Mia Master",
+        "SBN Ian Instructor",
+    ]
+    assert outcome["proposals_disagree"] is True
+    others = OutcomeProposal.objects.filter(
+        outcome__candidate__session=session
+    ).exclude(outcome__candidate=dbn)
+    assert set(others.values_list("proposed_by__email", flat=True)) == {
+        "instructor@demo.example.com"
+    }
+
+
+@pytest.mark.django_db
 def test_the_promotion_ledger_has_history_including_a_master_override() -> None:
     assert Promotion.objects.count() == 14
     overridden = CandidateOutcome.objects.filter(
-        proposed_outcome="FAIL",
+        proposals__proposed_outcome="FAIL",
         final_outcome="PASS",
     )
     assert overridden.count() == 1
@@ -270,7 +292,10 @@ def test_the_masters_pass_for_a_dbn_is_a_stripe_and_no_promotion() -> None:
     )
     outcome = candidate.outcome
     assert outcome.status == CandidateOutcome.Status.PROPOSED
-    assert outcome.proposed_outcome == CandidateOutcome.Outcome.PASS
+    assert outcome.proposals.filter(
+        proposed_by__email="instructor@demo.example.com",
+        proposed_outcome=CandidateOutcome.Outcome.PASS,
+    ).exists()
     client = sign_in("master@demo.example.com")
     student = f"/api/students/{candidate.student_id}/"
     assert client.get(student).json()["stripes"] == 0

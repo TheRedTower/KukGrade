@@ -45,6 +45,8 @@ LABELS: dict[str, str] = {
     "withdrawal_note": "Withdrawal note",
     "reason": "Reason",
     "discarded_proposal": "Proposal discarded",
+    "discarded_proposals": "Proposals discarded",
+    "proposals": "Proposals",
     "cascaded_candidates": "Candidates removed",
     "candidates": "Candidates",
     "age_band": "Age band",
@@ -56,7 +58,7 @@ LABELS: dict[str, str] = {
     "proposed_outcome": "Proposed outcome",
     "proposal_notes": "Proposal notes",
     "final_outcome": "Final decision",
-    "overrode_proposal": "Overrode the proposal",
+    "overrode_proposal": "Overrode every proposal",
     "from_rank": "From",
     "to_rank": "To",
     "effective_date": "Effective date",
@@ -221,6 +223,12 @@ class _Words:
             if not proposed:
                 return "Yes"
             return _choice(_CHOICES["proposed_outcome"], proposed)
+        if key in ("proposals", "discarded_proposals"):
+            # The register, senior first; who proposed is an id, not shown.
+            return ", ".join(
+                _choice(_CHOICES["proposed_outcome"], str(entry.get("outcome")))
+                for entry in value
+            )
         if key == "cascaded_candidates":
             return ", ".join(str(c.get("student_wksa_id", "")) for c in value)
         if key == "rebanded":

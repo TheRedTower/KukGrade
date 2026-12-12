@@ -5601,6 +5601,18 @@ components:
           readOnly: true
           description: 'Whether grading sheets can be printed for its candidates:
             the session is a draft or open.'
+        can_edit_details:
+          type: boolean
+          readOnly: true
+          description: 'Whether the requesting user may change its title, date, location
+            and notes now: while draft or open, anyone who runs gradings; once locked,
+            an administrator or an override holder; never once completed or cancelled.
+            The date also needs `can_change_date`.'
+        can_change_date:
+          type: boolean
+          readOnly: true
+          description: 'Whether its date may still change: nobody is registered yet,
+            withdrawn or not. Only meaningful while `can_edit_details`.'
       required:
       - archived_at
       - awaiting_decision_count
@@ -5608,8 +5620,10 @@ components:
       - can_be_deleted
       - can_be_restored
       - can_cancel
+      - can_change_date
       - can_complete
       - can_download_summary
+      - can_edit_details
       - can_lock
       - can_open
       - can_print_grading_sheets

@@ -11,6 +11,7 @@ interface SessionActionsMenuProps {
   user: AuthUser | null;
   menu: ReturnType<typeof useActionsMenu>;
   onAction: (action: SessionAction) => void;
+  onEditDetails: () => void;
   /** Download the summary; the menu stays open, saying so, until the file is made. */
   onDownloadSummary: () => void;
   preparingSummary: boolean;
@@ -46,6 +47,7 @@ export function SessionActionsMenu({
   user,
   menu,
   onAction,
+  onEditDetails,
   onDownloadSummary,
   preparingSummary,
 }: SessionActionsMenuProps) {
@@ -70,6 +72,7 @@ export function SessionActionsMenu({
       {open && (
         <div className="gsd-dropdown-menu menu-panel" ref={panelRef} role="menu" onKeyDown={onMenuKeyDown}>
           {/* The server decides, for this user, what may be done now. */}
+          {session.can_edit_details && <MenuItem onClick={onEditDetails}>Edit details</MenuItem>}
           {session.can_open && <MenuItem onClick={() => onAction("OPEN")}>Open session</MenuItem>}
           {session.can_lock && <MenuItem onClick={() => onAction("LOCK")}>Lock session</MenuItem>}
           {session.can_complete && <MenuItem onClick={() => onAction("COMPLETE")}>Complete session</MenuItem>}

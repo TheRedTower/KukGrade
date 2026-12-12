@@ -36,6 +36,7 @@ from gradings.testing import (
     finalised_outcome,
     grading_session,
     locked_completed_candidate,
+    override_master,
     start_assessment,
     user,
 )
@@ -904,3 +905,147 @@ def test_a_lock_refused_for_an_unfinished_assessment_rolls_back_the_edit() -> No
     session.refresh_from_db()
     assert session.status == GradingSession.Status.OPEN
     assert session.location == "Old hall"
+
+
+@pytest.mark.parametrize(
+    "status", [GradingSession.Status.DRAFT, GradingSession.Status.OPEN]
+)
+def test_an_instructor_renames_a_draft_or_open_grading(status: str) -> None:
+    session = grading_session(status=status)
+
+    update_grading_session(
+        session,
+        changes={"title": "Junior grading"},
+        actor=user("rename-instructor@example.com"),
+    )
+
+    session.refresh_from_db()
+    assert session.title == "Junior grading"
+
+
+def test_nobody_without_the_right_to_change_gradings_renames_one() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    viewer = user("rename-viewer@example.com")
+    viewer.groups.clear()
+
+    with pytest.raises(ValidationError) as exc_info:
+        update_grading_session(
+            session, changes={"title": "Junior grading"}, actor=viewer
+        )
+
+    assert "permission" in str(exc_info.value)
+
+
+def test_an_instructor_cannot_change_a_locked_grading() -> None:
+    session = grading_session(status=GradingSession.Status.LOCKED)
+
+    with pytest.raises(ValidationError) as exc_info:
+        update_grading_session(
+            session,
+            changes={"title": "Junior grading"},
+            actor=user("locked-rename-instructor@example.com"),
+        )
+
+    assert "locked" in str(exc_info.value)
+    session.refresh_from_db()
+    assert session.title != "Junior grading"
+    assert not AuditEvent.objects.filter(action=AuditAction.SESSION_UPDATED).exists()
+
+
+def test_a_refused_editor_hears_why_before_what_was_wrong_with_the_value() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    candidate(session=session)
+    GradingSession.objects.filter(pk=session.pk).update(
+        status=GradingSession.Status.LOCKED
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        update_grading_session(
+            session,
+            changes={"grading_date": date(2027, 4, 1)},
+            actor=user("locked-redate-instructor@example.com"),
+        )
+
+    assert exc_info.value.message_dict == {
+        "session": [
+            "Once a grading is locked, only an administrator or someone "
+            "who can override a locked grading can change its details."
+        ]
+    }
+
+
+@pytest.mark.parametrize("who", ["override", "administrator"])
+def test_an_override_holder_or_administrator_changes_a_locked_grading(
+    who: str,
+) -> None:
+    session = grading_session(status=GradingSession.Status.LOCKED)
+    actor = (
+        override_master("locked-rename-override@example.com")
+        if who == "override"
+        else user("locked-rename-admin@example.com", role=User.Role.ADMINISTRATOR)
+    )
+
+    update_grading_session(session, changes={"title": "Adult grading"}, actor=actor)
+
+    session.refresh_from_db()
+    assert session.title == "Adult grading"
+
+
+@pytest.mark.parametrize(
+    "status", [GradingSession.Status.COMPLETED, GradingSession.Status.CANCELLED]
+)
+def test_a_finished_grading_is_never_changed(status: str) -> None:
+    session = grading_session(status=status)
+    actor = grant_permission(
+        override_master("finished-rename@example.com"), DELETE_ANY_SESSION_PERMISSION
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        update_grading_session(session, changes={"notes": "Too late"}, actor=actor)
+
+    assert "cannot be changed" in str(exc_info.value)
+    session.refresh_from_db()
+    assert session.notes == ""
+
+
+def test_the_session_says_who_may_edit_its_details() -> None:
+    session = grading_session(status=GradingSession.Status.LOCKED)
+    url = f"/api/gradings/sessions/{session.pk}/"
+    instructor = auth_client("details-flag-instructor@example.com")
+    admin = auth_client("details-flag-admin@example.com", role=User.Role.ADMINISTRATOR)
+
+    assert instructor.get(url).json()["can_edit_details"] is False
+    assert admin.get(url).json()["can_edit_details"] is True
+
+    refused = instructor.patch(url, {"title": "Junior grading"}, format="json")
+    assert refused.status_code == 400
+    saved = admin.patch(url, {"title": "Junior grading"}, format="json")
+    assert saved.status_code == 200
+    session.refresh_from_db()
+    assert session.title == "Junior grading"
+
+
+@pytest.mark.parametrize(
+    "registered",
+    [GradingCandidate.Status.REGISTERED, GradingCandidate.Status.WITHDRAWN],
+)
+def test_the_session_says_whether_its_date_may_still_change(registered: str) -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    url = f"/api/gradings/sessions/{session.pk}/"
+    client = auth_client("date-flag@example.com")
+
+    assert client.get(url).json()["can_change_date"] is True
+    candidate(session=session, status=registered)
+    assert client.get(url).json()["can_change_date"] is False
+
+
+def test_a_resent_unchanged_value_on_a_locked_grading_is_still_nothing() -> None:
+    session = grading_session(status=GradingSession.Status.LOCKED, notes="Kept")
+
+    update_grading_session(
+        session,
+        changes={"notes": "Kept"},
+        actor=user("resend-instructor@example.com"),
+    )
+
+    assert not AuditEvent.objects.filter(action=AuditAction.SESSION_UPDATED).exists()

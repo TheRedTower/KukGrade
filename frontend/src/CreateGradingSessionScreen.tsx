@@ -8,7 +8,7 @@ import { ErrorText } from "./ErrorText";
 import { Field } from "./Field";
 import { Alert } from "./Alert";
 import { createGradingSession } from "./api";
-import { requiredErrors, useServerForm } from "./forms";
+import { requiredErrors, SESSION_LABELS, useServerForm } from "./forms";
 import { ResponsiveTable } from "./ResponsiveTable";
 import { SessionStatusBadge } from "./StatusBadge";
 import { labelOf, useChoices } from "./choices";
@@ -102,9 +102,9 @@ export function CreateGradingSessionScreen() {
     form.reset();
 
     const errors = requiredErrors({
-      title: [title, "Session title"],
+      title: [title, SESSION_LABELS.title],
       // The date is given only once its day, month and year are all chosen.
-      grading_date: [day && month && year, "Grading date"],
+      grading_date: [day && month && year, SESSION_LABELS.grading_date],
     });
 
     if (!errors.grading_date) {
@@ -150,7 +150,7 @@ export function CreateGradingSessionScreen() {
         <div>
           <form className="stack" noValidate onSubmit={handleSubmit}>
             {/* Session Title */}
-            <Field label="Session title" required error={form.errorFor("title")}>
+            <Field label={SESSION_LABELS.title} required error={form.errorFor("title")}>
               {(control) => (
                 <input
                   {...control}
@@ -167,7 +167,7 @@ export function CreateGradingSessionScreen() {
             {/* Grading Date (Day / Month / Year) */}
             <div className="field field--sentence">
               <label htmlFor="cgs-day-select">
-                Grading date <span className="required-star">*</span>
+                {SESSION_LABELS.grading_date} <span className="required-star">*</span>
               </label>
               <div className="cgs-date-row">
                 <select
@@ -225,7 +225,7 @@ export function CreateGradingSessionScreen() {
             <Field
               label={
                 <>
-                  Location <small>(optional)</small>
+                  {SESSION_LABELS.location} <small>(optional)</small>
                 </>
               }
               error={form.errorFor("location")}

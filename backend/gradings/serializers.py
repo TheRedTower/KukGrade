@@ -66,7 +66,9 @@ from gradings.services import (
     may_override_locked_session,
     session_can_be_archived,
     session_can_be_restored,
+    session_date_can_change,
     session_deletion_blocker,
+    session_details_blocker,
     session_may_move_to,
     with_session_progress,
 )
@@ -172,6 +174,20 @@ class GradingSessionSerializer(ModelSerializer):
             "session is a draft or open."
         ),
     )
+    can_edit_details = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the requesting user may change its title, date, location "
+            "and notes now: while draft or open, anyone who runs gradings; "
+            "once locked, an administrator or an override holder; never once "
+            "completed or cancelled. The date also needs `can_change_date`."
+        ),
+    )
+    can_change_date = serializers.SerializerMethodField(
+        help_text=(
+            "Whether its date may still change: nobody is registered yet, "
+            "withdrawn or not. Only meaningful while `can_edit_details`."
+        ),
+    )
 
     class Meta:
         model = GradingSession
@@ -205,6 +221,8 @@ class GradingSessionSerializer(ModelSerializer):
             "can_be_restored",
             "can_download_summary",
             "can_print_grading_sheets",
+            "can_edit_details",
+            "can_change_date",
         )
         read_only_fields = (
             "id",
@@ -258,6 +276,12 @@ class GradingSessionSerializer(ModelSerializer):
 
     def get_can_print_grading_sheets(self, obj: GradingSession) -> bool:
         return sheets_can_be_printed(obj)
+
+    def get_can_edit_details(self, obj: GradingSession) -> bool:
+        return session_details_blocker(obj, self.context["request"].user) is None
+
+    def get_can_change_date(self, obj: GradingSession) -> bool:
+        return session_date_can_change(obj)
 
     def to_representation(self, instance: GradingSession) -> dict[str, Any]:
         # A session just created or edited was not loaded through the

@@ -736,11 +736,12 @@ def test_session_details_edit_keeps_a_concurrent_cancellation() -> None:
 
     The edit used to save the session as the request had loaded it - status
     and cancellation reason included - so a cancellation committed while it
-    waited on the row lock was silently undone.
+    waited on the row lock was silently undone. It now reads the locked row,
+    finds the grading cancelled, and changes nothing.
     """
     session = grading_session(status=GradingSession.Status.LOCKED)
     canceller = override_master("race-details-override@example.com")
-    editor = user("race-details-editor@example.com")
+    editor = override_master("race-details-editor@example.com")
     cancelling_copy = GradingSession.objects.get(pk=session.pk)
     editing_copy = GradingSession.objects.get(pk=session.pk)
 
@@ -766,11 +767,37 @@ def test_session_details_edit_keeps_a_concurrent_cancellation() -> None:
     )
 
     assert isinstance(cancelling, GradingSession)
-    assert isinstance(renaming, GradingSession)
+    refused(renaming, "A completed or cancelled grading cannot be changed")
     session.refresh_from_db()
     assert session.status == GradingSession.Status.CANCELLED
     assert session.cancellation_reason == "Abandoned."
-    assert session.title == "Renamed grading"
+    assert session.title != "Renamed grading"
+
+
+def test_session_details_edit_keeps_a_concurrent_opening() -> None:
+    """A details edit writes only its own fields, so a move committed while
+    it waited on the row lock (here, opening the draft) is kept with it."""
+    session = grading_session()
+    opener = user("race-details-opener@example.com")
+    editor = user("race-details-renamer@example.com")
+    opening_copy = GradingSession.objects.get(pk=session.pk)
+    editing_copy = GradingSession.objects.get(pk=session.pk)
+
+    opening, renaming = interleave(
+        lambda: transition_grading_session(
+            opening_copy, GradingSession.Status.OPEN, actor=opener
+        ),
+        lambda: update_grading_session(
+            editing_copy, changes={"title": "Junior grading"}, actor=editor
+        ),
+        pause_first_at="gradings.services.record",
+    )
+
+    assert isinstance(opening, GradingSession)
+    assert isinstance(renaming, GradingSession)
+    session.refresh_from_db()
+    assert session.status == GradingSession.Status.OPEN
+    assert session.title == "Junior grading"
 
 
 def test_assessment_cleanup_refuses_a_decision_recorded_meanwhile() -> None:

@@ -34,7 +34,7 @@ export const SESSION_LABELS = {
 } as const;
 
 /** Said where an open editor stays, with what was typed, after the grading was locked or finished meanwhile. */
-export const SESSION_CLOSED = "This grading can no longer be changed.";
+export const SESSION_CLOSED = "You can no longer change this grading.";
 
 export function splitServerErrors(err: unknown, shown: readonly string[], fallback: string): ServerErrors {
   if (!(err instanceof ApiError)) return { fields: {}, banner: errorMessage(err, fallback) };

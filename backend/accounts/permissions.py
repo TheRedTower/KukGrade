@@ -90,7 +90,10 @@ AUTHORITY_WORDS: dict[str, tuple[str, str]] = {
     ),
     "can_override_locked_session": (
         "Override locked sessions",
-        "Allow this user to withdraw candidates from, or cancel, a locked session.",
+        (
+            "Allow this user to withdraw candidates from, cancel, or change the "
+            "details of a locked session."
+        ),
     ),
     "can_view_grading_audit_log": (
         "View grading audit log",

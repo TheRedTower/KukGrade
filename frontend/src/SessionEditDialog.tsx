@@ -31,8 +31,8 @@ export function SessionEditDialog({
   });
   const [details, setDetails] = useState<Details>(start);
   const change = (changes: Partial<Details>) => setDetails((current) => ({ ...current, ...changes }));
-  // Fixed meanwhile (someone was registered): back to its saved date, and the field says why.
-  const date = session.can_change_date ? details.grading_date : start.grading_date;
+  // Fixed meanwhile (someone was registered): the grading's saved date, and the field says why.
+  const date = session.can_change_date ? details.grading_date : session.grading_date;
   // Locked or finished meanwhile: what was typed stays, to copy, but is not saved.
   const closed = !session.can_edit_details;
 
@@ -47,7 +47,12 @@ export function SessionEditDialog({
       form.setClientErrors(errors);
       return;
     }
-    const typed: Details = { title: details.title.trim(), grading_date: date, location: details.location?.trim() };
+    const typed: Details = {
+      title: details.title.trim(),
+      // A fixed date is never sent: it is not this dialog's to change.
+      grading_date: session.can_change_date ? date : start.grading_date,
+      location: details.location?.trim(),
+    };
     // Only what was changed here is sent, so a change someone else saved meanwhile is not written back.
     const changes = Object.fromEntries(
       Object.entries(typed).filter(([field, value]) => value !== start[field as keyof Details]),
@@ -75,7 +80,8 @@ export function SessionEditDialog({
           label={SESSION_LABELS.grading_date}
           required
           error={
-            details.grading_date !== date
+            // Only a date changed here, then fixed meanwhile, is put back.
+            details.grading_date !== start.grading_date && details.grading_date !== date
               ? "Someone was registered meanwhile, so the date stays as it was."
               : form.errorFor("grading_date")
           }

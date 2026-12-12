@@ -20,7 +20,7 @@ describe("SessionNotes", () => {
     // The grading was locked meanwhile: the server's flag turned false.
     rerender(notes(false));
     expect(screen.getByTestId("gsd-notes-textarea")).toHaveValue("Bring belts. And water.");
-    expect(screen.getByText("This grading can no longer be changed.")).toBeVisible();
+    expect(screen.getByText("You can no longer change this grading.")).toBeVisible();
     expect(screen.getByTestId("gsd-save-notes-btn")).toBeDisabled();
   });
 });

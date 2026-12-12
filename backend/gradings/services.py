@@ -483,7 +483,7 @@ def update_grading_session(
     # Read on the locked row. It refuses only a real change (a resent value is
     # still nothing, at any stage), and it outranks this service's own checks
     # (the date rule, the model's clean), so whoever may not edit is told that.
-    blocker = session_details_blocker(locked, actor) if changes else None
+    blocker = session_details_blocker(locked, actor)
     before = {field: _audit_value(getattr(locked, field)) for field in changes}
     for field, value in changes.items():
         setattr(locked, field, value)

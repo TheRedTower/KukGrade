@@ -1454,7 +1454,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
   it("hides delete for an instructor on a cancelled session with recorded assessment work", async () => {
     const instructorUser: AuthUser = authUser;
     const fetchMock = setupStandardMock(
-      { status: "CANCELLED", status_display: "Cancelled" },
+      { status: "CANCELLED", status_display: "Cancelled", ...sessionServed("CANCELLED") },
       testAssessments,
       instructorUser,
     );

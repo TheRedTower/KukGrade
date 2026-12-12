@@ -568,6 +568,160 @@ describe("GradingSessionDetailScreen opening a draft session", () => {
   });
 });
 
+describe("GradingSessionDetailScreen editing its details", () => {
+  beforeEach(() => {
+    currentUser = instructorUser;
+    mockGetGradingSession.mockReset().mockResolvedValue(openSession());
+    mockGetAllGradingCandidates.mockReset().mockResolvedValue(emptyPage());
+    mockUpdateGradingSession.mockReset();
+  });
+
+  async function openDetailsDialog(user: ReturnType<typeof userEvent.setup>) {
+    renderScreen();
+    await user.click(await screen.findByTestId("gsd-actions-btn"));
+    await user.click(screen.getByRole("menuitem", { name: "Edit details" }));
+    return screen.findByRole("dialog", { name: "Edit grading details" });
+  }
+
+  it("renames the grading from its actions, with its details filled in", async () => {
+    mockUpdateGradingSession.mockResolvedValue(openSession({ title: "Junior grading" }));
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+
+    const title = within(dialog).getByLabelText(/session title/i);
+    expect(title).toHaveValue("March 2027 Riverside Grading");
+    expect(within(dialog).getByLabelText(/grading date/i)).toHaveValue("2027-03-20");
+    expect(within(dialog).getByLabelText(/location/i)).toHaveValue("Riverside");
+    await user.clear(title);
+    await user.type(title, "Junior grading");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      // Only what changed, so a change saved meanwhile by someone else is kept.
+      expect(mockUpdateGradingSession).toHaveBeenCalledWith(7, { title: "Junior grading" }),
+    );
+    expect(await screen.findByRole("heading", { name: "Junior grading" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes without saving when nothing was changed", async () => {
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mockUpdateGradingSession).not.toHaveBeenCalled();
+  });
+
+  it("never sends back a change someone else saved while the dialog was open", async () => {
+    mockUpdateGradingSession
+      .mockRejectedValueOnce(new ApiError("Please try again.", 400))
+      .mockResolvedValueOnce(openSession({ title: "Renamed elsewhere", location: "Main hall" }));
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+    // The refusal reads the session again, and someone has renamed it meanwhile.
+    mockGetGradingSession.mockResolvedValue(openSession({ title: "Renamed elsewhere" }));
+
+    const location = within(dialog).getByLabelText(/location/i);
+    await user.clear(location);
+    await user.type(location, "Main hall");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    expect(await within(dialog).findByText("Please try again.")).toBeVisible();
+    await waitFor(() => expect(mockGetGradingSession).toHaveBeenCalledTimes(2));
+
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mockUpdateGradingSession).toHaveBeenLastCalledWith(7, { location: "Main hall" }));
+  });
+
+  it("shows the date as fixed when the server says it can no longer change", async () => {
+    mockGetGradingSession.mockReset().mockResolvedValue(openSession({ can_change_date: false }));
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+
+    expect(within(dialog).getByLabelText(/grading date/i)).toHaveAttribute("readonly");
+    expect(within(dialog).getByText("The date is fixed once candidates are registered.")).toBeVisible();
+  });
+
+  it("puts back a date fixed meanwhile, says why, and still saves the rest", async () => {
+    mockUpdateGradingSession
+      .mockRejectedValueOnce(new ApiError("Please try again.", 400))
+      .mockResolvedValueOnce(openSession({ title: "Junior grading", can_change_date: false }));
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+    // The refusal reads the session again: someone registered a candidate meanwhile.
+    mockGetGradingSession.mockResolvedValue(openSession({ can_change_date: false }));
+
+    const date = within(dialog).getByLabelText(/grading date/i);
+    await user.clear(date);
+    await user.type(date, "2027-04-01");
+    const title = within(dialog).getByLabelText(/session title/i);
+    await user.clear(title);
+    await user.type(title, "Junior grading");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(date).toHaveAttribute("readonly"));
+
+    expect(date).toHaveValue("2027-03-20");
+    expect(within(dialog).getByText("Someone was registered meanwhile, so the date stays as it was.")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mockUpdateGradingSession).toHaveBeenLastCalledWith(7, { title: "Junior grading" }));
+  });
+
+  it("keeps what was typed, unsaveable, once the server says the details are closed", async () => {
+    const refusal = "Once a grading is locked, only an administrator can change its details.";
+    mockUpdateGradingSession.mockRejectedValueOnce(new ApiError(refusal, 400));
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+    // The refusal reads the session again: a colleague locked it meanwhile.
+    mockGetGradingSession.mockResolvedValue(lockedSession());
+
+    await user.type(within(dialog).getByLabelText(/location/i), " hall");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    // The server's own reason stays; what was typed stays, and cannot be sent again.
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save changes" })).toBeDisabled());
+    expect(within(dialog).getByText(refusal)).toBeVisible();
+    expect(within(dialog).getByLabelText(/location/i)).toHaveValue("Riverside hall");
+  });
+
+  it("asks for a title before saving", async () => {
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+
+    await user.clear(within(dialog).getByLabelText(/session title/i));
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(within(dialog).getByText("Session title is required.")).toBeVisible();
+    expect(mockUpdateGradingSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open with the server's reason when it is refused", async () => {
+    mockUpdateGradingSession.mockRejectedValue(
+      new ApiError("Invalid input.", 400, "invalid", {
+        location: ["Ensure this field has no more than 200 characters."],
+      }),
+    );
+    const user = userEvent.setup();
+    const dialog = await openDetailsDialog(user);
+
+    await user.type(within(dialog).getByLabelText(/location/i), " hall");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await within(dialog).findByText("Ensure this field has no more than 200 characters.")).toBeVisible();
+  });
+
+  it("offers no edit, of the details or the notes, when the server says no", async () => {
+    currentUser = adminUser;
+    mockGetGradingSession.mockReset().mockResolvedValue(lockedSession());
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(await screen.findByTestId("gsd-actions-btn"));
+    expect(screen.queryByRole("menuitem", { name: "Edit details" })).toBeNull();
+    expect(screen.queryByTestId("gsd-edit-notes-btn")).toBeNull();
+  });
+});
+
 describe("GradingSessionDetailScreen PDF downloads", () => {
   const pdf = (name: string) => ({ blob: new Blob(["%PDF"], { type: "application/pdf" }), name });
   const ben = (overrides: Partial<GradingCandidateRoster> = {}) =>

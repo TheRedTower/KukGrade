@@ -19,7 +19,11 @@ flowchart LR
 ```
 
 1. **Create a session** with a title, date, location and notes. A session moves through **Draft → Open → Locked → Completed**, or is
-   **Cancelled**.
+   **Cancelled**. While it is a draft or open, anyone who runs gradings can change its
+   details (**Edit details** in its actions); once it is locked, only an administrator or
+   someone who can override a locked grading can; once it is completed or cancelled,
+   nobody can. A club whose classes grade on different days runs a grading for each,
+   titled so it is clear which is which (for example "Junior grading" and "Adult grading").
 2. **Register candidates.** The cohort builder lists the students who are
    eligible; a student can be in only one unfinished grading at a time, and a
    student who has left cannot be registered. Each candidate tests for their own
@@ -318,7 +322,7 @@ address in their details.
 | Read the audit log | with `can_view_grading_audit_log` | ✓ | ✓ |
 | Manage users, roles and authority |  | ✓ |  |
 | Import student rosters and past gradings; reconcile imported history |  | ✓ |  |
-| Delete a user or student, or an assessment or session without final decisions; archive or restore a completed or cancelled session |  | ✓ |  |
+| Delete a user or student, or an assessment or session without final decisions; archive or restore a completed or cancelled session; change a locked session's details |  | ✓ |  |
 | Correct a student's rank |  | ✓ |  |
 
 <!-- permissions-table:end -->

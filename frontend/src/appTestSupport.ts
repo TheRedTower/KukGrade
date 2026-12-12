@@ -340,10 +340,12 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
     marking_begun: status !== "DRAFT",
     results_open: status === "LOCKED" || status === "COMPLETED",
     has_recorded_work: false,
+    can_change_date: true,
     can_open: status === "DRAFT",
     can_lock: status === "OPEN",
     can_complete: status === "LOCKED",
     can_cancel: roster || (status === "LOCKED" && withOverride),
+    can_edit_details: roster || (status === "LOCKED" && withOverride),
     cancel_reason_required: status === "LOCKED",
   };
 }

@@ -286,6 +286,28 @@ def session_may_move_to(
     return True
 
 
+def session_details_blocker(session: GradingSession, actor: User | None) -> str | None:
+    """Why `actor` cannot change the session's details now, or None when they
+    can (owner, 2026-12-12): anyone who runs gradings while it is a draft or
+    open; once locked, only an override holder or an administrator; once
+    completed or cancelled, nobody. With no actor (code), a draft or open
+    session only."""
+    if actor is not None and not actor.has_perm(CHANGE_SESSION_PERMISSION):
+        return "You do not have permission to change gradings."
+    if session.roster_open:
+        return None
+    if not session.is_locked:
+        return "A completed or cancelled grading cannot be changed."
+    if may_override_locked_session(actor) or (
+        actor is not None and actor.has_perm(DELETE_ANY_SESSION_PERMISSION)
+    ):
+        return None
+    return (
+        "Once a grading is locked, only an administrator or someone "
+        "who can override a locked grading can change its details."
+    )
+
+
 def validate_locked_session_override_actor(actor: User | None) -> None:
     if actor is None or not actor.has_perm(OVERRIDE_LOCKED_SESSION_PERMISSION):
         raise ValidationError(
@@ -452,25 +474,35 @@ def update_grading_session(
     Only the fields in `changes` are written, onto the locked row. Saving the
     caller's copy whole wrote back its status and cancellation reason too, so
     a transition committed while the edit waited was silently undone.
-    The API and Django admin both edit through here - admin's form
-    has more editable fields than the API, which is why `changes` is a
-    mapping.
+    Who may change the details, and when, is session_details_blocker's rule,
+    read on the locked row.
     """
     if "status" in changes:
         raise ValidationError({"status": [STATUS_CHANGE_MESSAGE]})
     locked = lock_session(session.pk)
+    # Read on the locked row. It refuses only a real change (a resent value is
+    # still nothing, at any stage), and it outranks this service's own checks
+    # (the date rule, the model's clean), so whoever may not edit is told that.
+    blocker = session_details_blocker(locked, actor) if changes else None
     before = {field: _audit_value(getattr(locked, field)) for field in changes}
     for field, value in changes.items():
         setattr(locked, field, value)
-    if "grading_date" in changes:
-        # Against the locked row, so a registration made while this waited counts.
-        validate_session_grading_date_change(locked)
-    if changes:
-        # The same normalising clean() that save() runs, so a resent value
-        # that only differs by surrounding whitespace counts as unchanged.
-        locked.full_clean()
+    try:
+        if "grading_date" in changes:
+            # Against the locked row, so a registration made while this waited counts.
+            validate_session_grading_date_change(locked)
+        if changes:
+            # The same normalising clean() that save() runs, so a resent value
+            # that only differs by surrounding whitespace counts as unchanged.
+            locked.full_clean()
+    except ValidationError:
+        if blocker:
+            raise ValidationError({"session": [blocker]}) from None
+        raise
     after = {field: _audit_value(getattr(locked, field)) for field in changes}
     changed = [field for field in changes if before[field] != after[field]]
+    if changed and blocker:
+        raise ValidationError({"session": [blocker]})
     # A resent value that matches writes nothing and records nothing.
     if changed:
         locked.save(update_fields=[*changed, "updated_at"])
@@ -594,12 +626,20 @@ def withdraw_locked_candidate(
     return locked_candidate
 
 
+def session_date_can_change(session: GradingSession) -> bool:
+    """For the screen: validate_session_grading_date_change's rule (no one
+    registered, withdrawn or not), from with_session_progress's counts."""
+    registered = session.candidate_count + session.withdrawn_count  # type: ignore[attr-defined]
+    return bool(registered == 0)
+
+
 def validate_session_grading_date_change(session: GradingSession) -> None:
     previous_grading_date = (
         GradingSession.objects.filter(pk=session.pk)
         .values_list("grading_date", flat=True)
         .first()
     )
+    # Asked of the database, never of counts read earlier.
     if previous_grading_date != session.grading_date and session.candidates.exists():
         raise ValidationError(
             {

@@ -122,7 +122,8 @@ _IMPORT = Grant(
 # students.services, accounts.services). Archiving rests on the same grant.
 _DATA_CLEANUP = Grant(
     "Delete a user or student, or an assessment or session without final "
-    "decisions; archive or restore a completed or cancelled session",
+    "decisions; archive or restore a completed or cancelled session; change "
+    "a locked session's details",
     (
         ("accounts", "delete_user"),
         ("gradings", "delete_any_gradingsession"),

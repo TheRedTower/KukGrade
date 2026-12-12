@@ -590,7 +590,7 @@ def test_registering_waits_for_an_edit_to_the_students_rank() -> None:
     """
     session = grading_session(status=GradingSession.Status.OPEN)
     person = student()
-    editor = user("race-rank-editor@example.com")
+    editor = user("race-rank-editor@example.com", role=User.Role.ADMINISTRATOR)
     registrar = user("race-rank-registrar@example.com")
     stale_student = Student.objects.get(pk=person.pk)
     stale_session = GradingSession.objects.get(pk=session.pk)

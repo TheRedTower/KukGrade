@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KukGrade API
-  version: 0.4.2
+  version: 0.4.3
   description: Grading management API for Kuk Sool Won instructors and administrators.
 paths:
   /api/about/:
@@ -8620,6 +8620,12 @@ components:
         current_rank_name:
           type: string
           readOnly: true
+        rank_can_change:
+          type: boolean
+          readOnly: true
+          description: 'Whether the viewer may correct this student''s rank: only
+            an administrator may, and never once a grading in KukGrade set it. Still
+            refused while they have a grading yet to reach its result.'
         status:
           $ref: '#/components/schemas/StudentStatusEnum'
         status_display:
@@ -8713,6 +8719,7 @@ components:
       - next_rank
       - next_rank_name
       - previous_wksa_ids
+      - rank_can_change
       - readiness_percent
       - short_of_readiness
       - status_changed_at

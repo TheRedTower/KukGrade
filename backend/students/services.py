@@ -19,13 +19,18 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from accounts.permissions import IMPORT_DATA_PERMISSION, PROMOTE_STUDENT_PERMISSION
+from accounts.permissions import (
+    CORRECT_RANK_PERMISSION,
+    IMPORT_DATA_PERMISSION,
+    PROMOTE_STUDENT_PERMISSION,
+)
 from audit.models import AuditAction
 from audit.recording import changes, record, record_many, student_label
 from gradings.locking import lock_sessions, lock_student
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import (
+    RANK_SET_BY_GRADING_MESSAGE,
     STUDENT_LEFT_MESSAGE,
     YEARS_INACTIVE_BEFORE_LEFT,
     PreviousWksaId,
@@ -85,6 +90,16 @@ def stripes_before_fixed(student_id: int) -> bool:
         from_rank__category=Rank.Category.BLACK_BELT_CANDIDATE,
         outcome__status=CandidateOutcome.Status.FINALISED,
     ).exists()
+
+
+def rank_set_by_grading(student_id: int) -> bool:
+    """Whether a grading in KukGrade set the student's rank - a promotion, or
+    a DBN grading with its final decision - so it is never corrected by hand."""
+    from gradings.models import Promotion
+
+    return Promotion.objects.filter(
+        student=student_id
+    ).exists() or stripes_before_fixed(student_id)
 
 
 def stripes_before_refusal(
@@ -352,6 +367,24 @@ def _check_rank_change(student_id: int) -> None:
         )
 
 
+def _check_black_belt_stays(wksa_id: str, rank: Rank) -> None:
+    """A black belt ID comes only from the national grading, so it proves the
+    student passed: their rank is never corrected below black belt (owner,
+    2026-12-11)."""
+    if (
+        wksa_ids.form_of(wksa_ids.normalise(wksa_id)) is wksa_ids.BLACK_BELT_ID
+        and rank.category != Rank.Category.BLACK_BELT
+    ):
+        raise ValidationError(
+            {
+                "current_rank": [
+                    "This student has a black belt ID, so their rank stays a "
+                    "black belt rank.",
+                ],
+            },
+        )
+
+
 def _registrations_to_reband(student: Student) -> list[tuple[Any, str]]:
     """The unsettled registrations whose band the student's date of birth
     changes, with the band each moves to.
@@ -469,6 +502,12 @@ def update_student(
             "date_of_birth",
         )
     if current_rank is not None and current_rank.pk != locked.current_rank_id:
+        if actor is None or not actor.has_perm(CORRECT_RANK_PERMISSION):
+            raise ValidationError(
+                {"current_rank": ["Only an administrator can correct a rank."]},
+            )
+        if rank_set_by_grading(locked.pk):
+            raise ValidationError({"current_rank": [RANK_SET_BY_GRADING_MESSAGE]})
         _check_registrations_still_in_session(locked.pk, registered_in, "current_rank")
         _check_rank_change(locked.pk)
 
@@ -483,20 +522,26 @@ def update_student(
         locked.last_name = last_name
     if date_of_birth is not None:
         locked.date_of_birth = date_of_birth
+    rank_corrected = (
+        current_rank is not None and current_rank.pk != locked.current_rank_id
+    )
     if current_rank is not None:
+        if rank_corrected:
+            _check_black_belt_stays(locked.wksa_id, current_rank)
         locked.current_rank = current_rank
     if status is not None and status != locked.status:
         locked.status = status
         locked.status_changed_at = timezone.now()
     if (
-        current_rank is not None
+        rank_corrected
         and stripes_before is None
         and locked.stripes_before
-        and current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
-        and not stripes_before_fixed(locked.pk)
+        and locked.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
     ):
         # A rank corrected away from DBN takes the stripes with it: only a
-        # DBN holds them, and the field is offered only for a DBN.
+        # DBN holds them, and the field is offered only for a DBN. Once a DBN
+        # grading fixed them the rank is not corrected (rank_set_by_grading),
+        # and a resent rank is no correction: a promoted DBN keeps them.
         locked.stripes_before = 0
     if stripes_before is not None and stripes_before != locked.stripes_before:
         _check_registrations_still_in_session(

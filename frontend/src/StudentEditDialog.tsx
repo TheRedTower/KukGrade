@@ -4,11 +4,13 @@ import type { StudentDetail, updateStudent } from "./api";
 import { Alert } from "./Alert";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
+import { Field } from "./Field";
 import { requiredErrors, STUDENT_LABELS, type useServerForm } from "./forms";
+import { useRanksQuery } from "./queries";
 import { StudentFields, type StudentValues } from "./StudentFields";
 import { StripesBeforeField } from "./StripesBeforeField";
 
-/** Correcting a student's record: WKSA ID, names and date of birth, checked here and by the server. */
+/** Correcting a student's record: WKSA ID, names, date of birth and, for an administrator, rank; checked here and by the server. */
 export function StudentEditDialog({
   student,
   form,
@@ -29,6 +31,14 @@ export function StudentEditDialog({
     date_of_birth: student.date_of_birth,
   });
   const [stripesBefore, setStripesBefore] = useState(String(student.stripes_before ?? 0));
+  // Null until the administrator picks one, so a refetched student is never sent back as a correction.
+  const [rank, setRank] = useState<number | null>(null);
+  const ranksQuery = useRanksQuery();
+  const active = ranksQuery.data?.results ?? [];
+  // A rank no longer in use is not listed, but it is still the one they hold.
+  const ranks = active.some((choice) => choice.id === student.current_rank)
+    ? active
+    : [{ id: student.current_rank, name: student.current_rank_name }, ...active];
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -52,6 +62,8 @@ export function StudentEditDialog({
       first_name: details.first_name.trim(),
       last_name: details.last_name.trim(),
       date_of_birth: details.date_of_birth,
+      // Sent only when changed: only an administrator may correct it.
+      ...(rank !== null && rank !== student.current_rank ? { current_rank: rank } : {}),
       // Sent only when changed: once fixed, the server refuses any change.
       ...(student.can_set_stripes_before && stripesBefore !== String(student.stripes_before ?? 0)
         ? { stripes_before: stripesBefore === "" ? 0 : Number(stripesBefore) }
@@ -78,6 +90,31 @@ export function StudentEditDialog({
             }
             focusFirstName
           />
+          {student.rank_can_change && (
+            <Field
+              label="Current rank"
+              hint="Correct a rank entered by mistake. A promotion at a grading changes it on its own."
+              error={
+                form.errorFor("current_rank") ??
+                (ranksQuery.isError ? "The ranks could not be loaded. Reload the page to try again." : undefined)
+              }
+            >
+              {(control) => (
+                <select
+                  {...control}
+                  value={rank ?? student.current_rank}
+                  onChange={(event) => setRank(Number(event.target.value))}
+                  disabled={saving || active.length === 0}
+                >
+                  {ranks.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+          )}
           {student.can_set_stripes_before && (
             <StripesBeforeField
               value={stripesBefore}

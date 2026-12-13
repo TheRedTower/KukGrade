@@ -42,15 +42,21 @@ flowchart LR
    each item **Met** or **Not met**. Anyone marking or reviewing can add comments
    to an item, including one that is already marked and from several people (each
    adds their own observations); they keep their author and time and are never
-   edited or removed, and adding one never changes the mark;
+   removed, and adding one never changes the mark. Its author can reword a comment
+   until the candidate's assessment is completed (it then shows "edited"; the old
+   words are not kept), and after that it is kept as written;
    category results are worked out from the items. Attendance is confirmed in bulk: tick the no-shows
    and confirm.
 4. **Lock.** A session can only be locked when every assessment is complete.
    Locking ends the grading and opens the decisions.
    - _Until the lock_, a mark can be changed, including on a completed assessment, but
-     every change after the first mark needs a written reason (even changing your own, even
-     clearing it). The change, who made it, when and why are kept and shown on the item, and
-     a completed assessment keeps every required item marked. The log starts with the release
+     every change after the first mark needs a written reason, clearing it included. The
+     exception is fixing your own slip while marking: until the candidate's assessment is
+     completed, you can switch, clear or set again a mark that is your own (or an item left
+     unmarked) without a reason, as long as no change on that item has needed one. Such a
+     fix shows in no history and leaves one line in the audit log ("Kicks corrected from
+     Met to Not met for student 123-4-001."). Every other change, who made it, when and why are kept
+     and shown on the item, and a completed assessment keeps every required item marked. The log starts with the release
      that added it (0.2.0-rc.8): an item marked before then begins with its mark at that time,
      credited to its assessor, and changes made before it, including a mark cleared then, are
      not known.

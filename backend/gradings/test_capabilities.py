@@ -379,9 +379,14 @@ def test_an_item_says_whether_its_next_change_needs_a_reason() -> None:
     )
 
     served = items(generated)
+    # Someone else's mark: changing it says why.
     assert served[first.pk]["reason_required"] is True
-    # Cleared, but it has been marked before: marking it again says why.
-    assert served[second.pk]["reason_required"] is True
+    # Cleared by its marker while marking, so it is anyone's to mark again.
+    assert served[second.pk]["reason_required"] is False
+    # The marker fixing their own mark needs none.
+    own = marker.get("/api/gradings/assessment-items/", {"assessment": generated.pk})
+    [row] = [r for r in results(own) if r["id"] == first.pk]
+    assert row["reason_required"] is False
 
 
 def test_after_the_lock_every_change_needs_a_reason() -> None:

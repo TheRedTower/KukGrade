@@ -114,6 +114,8 @@ HIDDEN: frozenset[str] = frozenset(
         # them by WKSA ID.
         "candidate_ids",
         "student_ids",
+        # A mark fixed while marking: the summary already says "corrected".
+        "quiet",
     },
 )
 

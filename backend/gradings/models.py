@@ -15,6 +15,7 @@ from kukgrade.kept import (
     NO_DELETE,
     NO_INSERT,
     NO_UPDATE,
+    WINDOW,
     KeptModel,
     KeptQuerySet,
     kept_triggers,
@@ -122,6 +123,52 @@ class _KeptOnceDecided(pgtrigger.Trigger):
         ]
         parts.append(f"({changed(rest)} AND {decided})")
         return " OR ".join(parts)
+
+
+class _OnlyWhileMarking(pgtrigger.Trigger):
+    """Refuse, in the database, a change allowed only while the candidate is
+    being marked: the session open and the row's assessment in progress
+    (a quiet mark change, a comment edited by its author). `also_refuse` is
+    more SQL that refuses it too, with `{table}` for the row's own table. The
+    services stop it first; who may make it, the database leaves to them."""
+
+    def __init__(
+        self,
+        *,
+        operation: pgtrigger.Operation,
+        condition: pgtrigger.Condition,
+        also_refuse: str = "",
+    ) -> None:
+        self.also_refuse = also_refuse
+        super().__init__(
+            name=WINDOW,
+            when=pgtrigger.Before,
+            operation=operation,
+            condition=condition,
+        )
+
+    def get_func(self, model: models.Model) -> str:
+        item = CandidateAssessmentItem._meta.db_table
+        assessment = CandidateAssessment._meta.db_table
+        candidate = GradingCandidate._meta.db_table
+        session = GradingSession._meta.db_table
+        marking = (
+            f'EXISTS (SELECT 1 FROM "{item}" i '
+            f'JOIN "{assessment}" a ON a."id" = i."assessment_id" '
+            f'JOIN "{candidate}" c ON c."id" = a."candidate_id" '
+            f'JOIN "{session}" s ON s."id" = c."session_id" '
+            f'WHERE i."id" = NEW."item_id" '
+            f"AND a.\"status\" = '{CandidateAssessment.Status.IN_PROGRESS}' "
+            f"AND s.\"status\" = '{GradingSession.Status.OPEN}')"
+        )
+        refused = f"NOT {marking}"
+        if self.also_refuse:
+            refused += " OR " + self.also_refuse.format(table=model._meta.db_table)
+        return (
+            f"IF {refused} THEN RAISE EXCEPTION 'kukgrade: % rows are kept, and "
+            "change only while the candidate is being marked', TG_TABLE_NAME; "
+            "END IF; RETURN NEW;"
+        )
 
 
 def kept_once_decided(
@@ -1325,13 +1372,19 @@ class CandidateAssessmentItem(models.Model):
         return format_numbered_range(self.start_number, self.end_number)
 
 
+# What a comment's author may reword while the candidate is being marked;
+# every other column is kept as written.
+COMMENT_EDITABLE_FIELDS = ("body", "edited_at")
+
+
 class AssessmentItemComment(KeptModel):
-    """A comment on one assessed item, kept as written.
+    """A comment on one assessed item, kept as written once marking ends.
 
     Anyone who marks or reviews a candidate may add one; each keeps its author
-    and time and is never edited or removed, so a correction is a new comment.
-    It goes with its item only when the item's assessment is deleted. Replaces
-    the single note an item used to carry, which each save overwrote.
+    and time. Its author may reword it while the candidate is being marked
+    (the session open, the assessment in progress), and the database holds
+    that line; after that it is kept as written. It is never removed, and goes
+    with its item only when the item's assessment is deleted.
     """
 
     if TYPE_CHECKING:
@@ -1354,6 +1407,12 @@ class AssessmentItemComment(KeptModel):
     author_title = models.CharField(max_length=100, blank=True, editable=False)
     body = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
+    edited_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="When its author last reworded it; empty if never.",
+    )
     after_lock = models.BooleanField(
         default=False,
         help_text="Written after the session was locked.",
@@ -1362,15 +1421,24 @@ class AssessmentItemComment(KeptModel):
     objects = KeptQuerySet.as_manager()
 
     refusal_field = "comment"
-    change_refused = "A comment cannot be changed. Add another instead."
+    change_refused = (
+        "A comment can be changed only by its author, while the candidate is "
+        "being marked."
+    )
     delete_refused = "A comment cannot be deleted."
     final_once_saved = True
+    editable_once_saved = frozenset(COMMENT_EDITABLE_FIELDS)
 
     class Meta:
         ordering = ["created_at", "pk"]
-        # Never edited; deleted only with the item it is on.
+        # Only its words change, only while marking; deleted only with the
+        # item it is on.
         triggers = [
-            *kept_triggers(deleted_with="item"),
+            *kept_triggers(exclude=COMMENT_EDITABLE_FIELDS, deleted_with="item"),
+            _OnlyWhileMarking(
+                operation=pgtrigger.Update,
+                condition=pgtrigger.AnyChange(*COMMENT_EDITABLE_FIELDS),
+            ),
             no_additions_once_decided(to_candidate=("item", "assessment", "candidate")),
         ]
         indexes = [
@@ -1401,10 +1469,12 @@ class AssessmentItemComment(KeptModel):
 class AssessmentItemResultChange(KeptModel):
     """One change to an item's mark: who, from what to what, when, and why.
 
-    The first mark on an item needs no reason; every later change, including
-    clearing the mark and including a person changing their own, needs one
-    (the database holds this too). The item keeps only its current mark, and
-    this keeps how it got there. Never edited or deleted, so a printed record
+    The first mark on an item needs no reason, and nor does a quiet change:
+    a person fixing their own mark while the candidate is being marked, on an
+    item no change has yet needed a reason for. Every other change, clearing
+    the mark included, needs one (the database holds this too). A quiet
+    change is kept but shown in no history. The item keeps only its current
+    mark, and this keeps how it got there. Never edited or deleted, so a printed record
     can show why a mark is what it is. Goes with its item only when the
     item's assessment is deleted.
     """
@@ -1443,6 +1513,13 @@ class AssessmentItemResultChange(KeptModel):
         default=False,
         help_text="Made after the session was locked.",
     )
+    quiet = models.BooleanField(
+        default=False,
+        help_text=(
+            "Made while marking, by the person whose mark it was, so needed no "
+            "reason and is not shown in the history."
+        ),
+    )
 
     objects = KeptQuerySet.as_manager()
 
@@ -1457,6 +1534,17 @@ class AssessmentItemResultChange(KeptModel):
         triggers = [
             *kept_triggers(deleted_with="item"),
             no_additions_once_decided(to_candidate=("item", "assessment", "candidate")),
+            # A quiet change only while marking, and never after a change
+            # that needed a reason, so that one is never undone unseen.
+            _OnlyWhileMarking(
+                operation=pgtrigger.Insert,
+                condition=pgtrigger.Q(new__quiet=True, new__sequence__gt=1),
+                also_refuse=(
+                    'EXISTS (SELECT 1 FROM "{table}" '
+                    'WHERE "item_id" = NEW."item_id" AND "sequence" > 1 '
+                    'AND NOT "quiet")'
+                ),
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -1472,8 +1560,12 @@ class AssessmentItemResultChange(KeptModel):
                 name="item_result_change_moves",
             ),
             models.CheckConstraint(
-                condition=Q(sequence=1) | ~Q(reason=""),
+                condition=Q(sequence=1) | Q(quiet=True) | ~Q(reason=""),
                 name="item_result_change_reason_after_first",
+            ),
+            models.CheckConstraint(
+                condition=Q(quiet=False) | (Q(reason="") & Q(after_lock=False)),
+                name="item_result_change_quiet_is_plain",
             ),
         ]
 
@@ -1488,7 +1580,7 @@ class AssessmentItemResultChange(KeptModel):
     def clean(self) -> None:
         super().clean()
         self.reason = (self.reason or "").strip()
-        if self.sequence and self.sequence > 1 and not self.reason:
+        if self.sequence and self.sequence > 1 and not self.quiet and not self.reason:
             raise ValidationError(
                 {"reason": ["Say why the mark is changing."]},
             )

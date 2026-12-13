@@ -16,6 +16,7 @@ from accounts.testing import grant_permission
 from audit.models import AuditAction, AuditEvent
 from gradings.assessment_services import (
     add_item_comment,
+    edit_item_comment,
     update_candidate_assessment_item,
 )
 from gradings.exports import pdf
@@ -42,6 +43,8 @@ from gradings.testing import (
     rank,
     sealed,
     staff,
+    start_assessment,
+    student,
     user,
 )
 from kukgrade.testing import results
@@ -173,6 +176,48 @@ def test_every_comment_and_reasoned_change_is_printed_with_who_and_when() -> Non
     assert "Changed from Not met to Met: “Steady on the second attempt.”" in printed
     assert "First look." not in printed
     assert "Changes after the lock" in printed
+
+
+def test_quiet_changes_are_not_printed() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    built = candidate(
+        session=session,
+        student=student(current_rank=rank("WHITE")),
+        testing_for_rank=rank("YELLOW_STRIPE"),
+    )
+    generated = start_assessment(assessment(candidate=built))
+    item = ledger_item(built)
+    marker = staff("quiet-marker@x.org")
+    for result in ("MET", "NOT_MET", "MET"):
+        update_candidate_assessment_item(item, result=result, assessor=marker)
+    assert item.changes.filter(quiet=True).count() == 2
+    complete_assessment(generated, marker)
+
+    printed = pdf_text(download(session, [built.pk]).content)
+
+    assert "Changed from" not in printed
+
+
+def test_an_edited_comment_is_printed_as_edited() -> None:
+    session = grading_session(status=GradingSession.Status.OPEN)
+    built = candidate(
+        session=session,
+        student=student(current_rank=rank("WHITE")),
+        testing_for_rank=rank("YELLOW_STRIPE"),
+    )
+    generated = start_assessment(assessment(candidate=built))
+    item = ledger_item(built)
+    marker = staff("editing-marker@x.org")
+    update_candidate_assessment_item(item, result="MET", assessor=marker)
+    comment = add_item_comment(item, "Stance drifted.", marker)
+    edit_item_comment(comment, "Stance held.", marker)
+    complete_assessment(generated, marker)
+
+    printed = pdf_text(download(session, [built.pk]).content)
+
+    assert "“Stance held.”" in printed
+    assert "Stance drifted." not in printed
+    assert ", edited" in printed
 
 
 def test_a_final_record_names_the_decision_the_master_and_the_promotion() -> None:

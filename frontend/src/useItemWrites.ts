@@ -30,10 +30,13 @@ export type ItemWriteOptions = UseMutationOptions<CandidateAssessmentItemSaved, 
 export function useItemWrites({
   assessmentId,
   candidateId,
+  beingMarked,
   onError,
 }: {
   assessmentId: number | undefined;
   candidateId: number | undefined;
+  /** In progress in an open session: the only time a change can need no reason. */
+  beingMarked: boolean;
   onError: (err: unknown) => void;
 }) {
   const queryClient = useQueryClient();
@@ -70,9 +73,10 @@ export function useItemWrites({
       const before = queryClient
         .getQueryData<{ results: CandidateAssessmentItem[] }>(itemsKey)
         ?.results.find((item) => item.id === itemId);
-      // Shown as the server will hold it: marked, and with this change in its
-      // log, so whatever comes next is a later change that says why.
-      patchItem(itemId, (item) => ({ ...item, result, reason_required: true }));
+      // Shown marked at once. Until the answer sets it, the next change needs
+      // a reason if this one did, or if the candidate is not being marked
+      // (completed or locked: only a first mark goes without one).
+      patchItem(itemId, (item) => ({ ...item, result, reason_required: item.reason_required || !beingMarked }));
       return { seq, before };
     },
     onSuccess: (saved, _vars, context) => {
@@ -119,5 +123,13 @@ export function useItemWrites({
     },
   });
 
-  return { writeKey, isSaving, patchItem, writeOptions };
+  // After a comment lands: a list read already in flight could bring the old
+  // comments back, so the list is read again, unless marks are still being
+  // saved (a read now would show older marks over those just chosen; the last
+  // of those writes reads the list, comments included).
+  const refetchItemsWhenIdle = () => {
+    if (writesInFlight.current === 0) queryClient.invalidateQueries({ queryKey: itemsKey });
+  };
+
+  return { isSaving, patchItem, refetchItemsWhenIdle, writeOptions };
 }

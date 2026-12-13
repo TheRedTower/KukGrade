@@ -543,6 +543,14 @@ select:not([multiple]):not([size]) {
   opacity: 0.65;
 }
 
+/* A box shown but not open to change (a grading's date once candidates are
+   registered): sunk and muted, so it does not read as one to type in. It keeps
+   full opacity and its focus ring, since it is still reached to read its hint. */
+.field :is(input, textarea)[readonly] {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-muted);
+}
+
 .field textarea {
   resize: vertical;
 }

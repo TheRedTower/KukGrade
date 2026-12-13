@@ -4,7 +4,6 @@ from collections.abc import Sequence
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Max
 from django.utils import timezone
 
 from accounts.models import User
@@ -577,30 +576,59 @@ def assessment_marks_open(assessment: CandidateAssessment, actor: User) -> bool:
     return True
 
 
+def _being_marked(assessment: CandidateAssessment, actor: User) -> bool:
+    """The candidate is being marked: the session open, the assessment in
+    progress, and `actor` may write to it now (the writes' own check, so a
+    withdrawn candidate is not offered). The window for a quiet change and for
+    rewording a comment (the database's `kept.WINDOW` trigger holds the
+    session and assessment line)."""
+    return (
+        assessment.candidate.session.marking_open
+        and assessment.status == CandidateAssessment.Status.IN_PROGRESS
+        and assessment_marks_open(assessment, actor)
+    )
+
+
 def _is_later_change(
     item: CandidateAssessmentItem,
-    *,
-    has_changes: bool | None,
+    changes: Sequence[AssessmentItemResultChange],
 ) -> bool:
-    """Not the item's first change: it is marked, or has been and was cleared.
-    `has_changes` is given when the caller already holds the item's log."""
-    if item.result != CandidateAssessmentItem.Result.NOT_ASSESSED:
-        return True
-    return item.changes.exists() if has_changes is None else has_changes
+    """Not the item's first change: it is marked, or has been and was cleared."""
+    return item.result != CandidateAssessmentItem.Result.NOT_ASSESSED or bool(changes)
+
+
+def quiet_change_allowed(
+    item: CandidateAssessmentItem,
+    actor: User,
+    changes: Sequence[AssessmentItemResultChange],
+) -> bool:
+    """Whether `actor` may change this item's mark without a reason, as a
+    person fixing their own slip: the candidate is being marked (the session
+    open, the assessment not completed), no change on the item (`changes`,
+    its log) has needed a reason, and the item is unmarked or its mark is
+    `actor`'s. Such a change shows in no history."""
+    return (
+        _being_marked(item.assessment, actor)
+        and not any(change.sequence > 1 and not change.quiet for change in changes)
+        and (
+            item.result == CandidateAssessmentItem.Result.NOT_ASSESSED
+            or item.assessor_id == actor.pk
+        )
+    )
 
 
 def item_change_needs_reason(
     item: CandidateAssessmentItem,
-    *,
-    has_changes: bool | None = None,
+    actor: User,
+    changes: Sequence[AssessmentItemResultChange],
 ) -> bool:
-    """Whether the next change to this item's mark must say why: every change
-    after the first does, and after the lock every one does, the first mark
-    included."""
+    """Whether `actor`'s next change to this item's mark must say why: every
+    change after the first does, and after the lock every one does, the first
+    mark included - except a quiet change (`quiet_change_allowed`). `changes`
+    is the item's log."""
     return (
-        _is_later_change(item, has_changes=has_changes)
-        or item.assessment.candidate.session.is_locked
-    )
+        _is_later_change(item, changes) or item.assessment.candidate.session.is_locked
+    ) and not quiet_change_allowed(item, actor, changes)
 
 
 def item_mark_can_be_cleared(item: CandidateAssessmentItem) -> bool:
@@ -621,11 +649,13 @@ def update_candidate_assessment_item(
 ) -> CandidateAssessmentItem:
     """Mark an item, or change or clear its mark, and keep how it changed.
 
-    The first mark needs no reason. Every later change does: switching it,
-    clearing it, marking it again after it was cleared, and including a person
-    changing their own mark. It is judged against the item as it stands now,
-    so a screen that still shows an item as unmarked cannot quietly overwrite
-    what someone else has marked since.
+    The first mark needs no reason. Every later change does - switching it,
+    clearing it, marking it again after it was cleared - unless it is a quiet
+    change (`quiet_change_allowed`): a person fixing their own mark while
+    marking, which keeps no reason, even one sent. It is judged against the
+    item as it stands now, so a screen that still shows an item as unmarked,
+    or as its viewer's own, cannot quietly overwrite what someone else has
+    marked or reasoned since.
     """
     locked_item = lock_item(item.pk)
     validate_assessment_item_can_be_changed(locked_item, assessor)
@@ -636,9 +666,15 @@ def update_candidate_assessment_item(
     if result not in CandidateAssessmentItem.Result.values:
         raise ValidationError({"result": ["That is not a valid result."]})
     reason = (reason or "").strip()
-    is_later_change = _is_later_change(locked_item, has_changes=None)
+    changes = list(locked_item.changes.all())
+    is_later_change = _is_later_change(locked_item, changes)
     after_lock = locked_item.assessment.candidate.session.is_locked
-    if item_change_needs_reason(locked_item) and not reason:
+    quiet = is_later_change and quiet_change_allowed(locked_item, assessor, changes)
+    if quiet:
+        reason = ""
+    # Not quiet: a later change, or any after the lock, says why
+    # (item_change_needs_reason, without asking the window twice).
+    elif (is_later_change or after_lock) and not reason:
         raise ValidationError({"reason": ["Say why the mark is changing."]})
     if (
         result == CandidateAssessmentItem.Result.NOT_ASSESSED
@@ -671,38 +707,44 @@ def update_candidate_assessment_item(
             "updated_at",
         ]
     )
-    last = AssessmentItemResultChange.objects.filter(item=locked_item).aggregate(
-        last=Max("sequence"),
-    )["last"]
     change = AssessmentItemResultChange.objects.create(
         item=locked_item,
-        sequence=(last or 0) + 1,
+        sequence=max((c.sequence for c in changes), default=0) + 1,
         from_result=previous_result,
         to_result=result,
         changed_by=assessor,
         changed_by_title=title_of(assessor),
         reason=reason,
         after_lock=after_lock,
+        quiet=quiet,
     )
+    student = student_label(locked_item.assessment.candidate.student)
+    if previous_result == CandidateAssessmentItem.Result.NOT_ASSESSED and (
+        quiet or not is_later_change
+    ):
+        summary = (
+            f"{locked_item.item_name} recorded as {_result_label(result)} "
+            f"for {student}."
+        )
+    else:
+        verb = "corrected" if quiet else "changed"
+        summary = (
+            f"{locked_item.item_name} {verb} from {_result_label(previous_result)} "
+            f"to {_result_label(result)} for {student}."
+        )
     # The reason stays in the change log, not the audit trail, which records
     # that the mark changed, by whom and from what to what.
     record(
         AuditAction.ITEM_RESULT_RECORDED,
         locked_item,
-        (
-            f"{locked_item.item_name} changed from {_result_label(previous_result)} "
-            f"to {_result_label(result)} "
-            f"for {student_label(locked_item.assessment.candidate.student)}."
-            if is_later_change
-            else f"{locked_item.item_name} recorded as {_result_label(result)} "
-            f"for {student_label(locked_item.assessment.candidate.student)}."
-        ),
+        summary,
         actor=assessor,
         metadata={
             "before": {"result": previous_result},
             "after": {"result": locked_item.result},
             "change": str(change.pk),
             "after_lock": after_lock,
+            "quiet": quiet,
             "assessment": str(locked_item.assessment_id),
             **grading_context(locked_item.assessment.candidate),
         },
@@ -748,6 +790,52 @@ def add_item_comment(
         metadata={
             "comment": str(comment.pk),
             "after_lock": after_lock,
+            "assessment": str(locked_item.assessment_id),
+            **grading_context(locked_item.assessment.candidate),
+        },
+    )
+    return comment
+
+
+def comment_can_be_edited(comment: AssessmentItemComment, actor: User) -> bool:
+    """Whether `actor` may reword this comment now: it is theirs, and the
+    candidate is being marked (the session open, the assessment in
+    progress). After that it is kept as written."""
+    return comment.author_id == actor.pk and _being_marked(
+        comment.item.assessment, actor
+    )
+
+
+@transaction.atomic
+def edit_item_comment(
+    comment: AssessmentItemComment,
+    body: str,
+    author: User,
+) -> AssessmentItemComment:
+    """Reword a comment, as its author, while the candidate is being marked
+    (one refusal for every other case: `comment_can_be_edited` holds the
+    writes' own check). The old words are not kept; the audit trail records
+    only that it was edited. The same words again change and record nothing."""
+    locked_item = lock_item(comment.item_id)
+    comment = AssessmentItemComment.objects.select_related("author").get(pk=comment.pk)
+    comment.item = locked_item
+    if not comment_can_be_edited(comment, author):
+        raise AssessmentItemComment.refusal(AssessmentItemComment.change_refused)
+    body = (body or "").strip()
+    if body == comment.body:
+        return comment
+    comment.body = body
+    comment.edited_at = timezone.now()
+    comment.save(update_fields=["body", "edited_at"])
+    record(
+        AuditAction.ITEM_COMMENT_EDITED,
+        locked_item,
+        f"Comment edited on {locked_item.item_name} "
+        f"for {student_label(locked_item.assessment.candidate.student)}.",
+        actor=author,
+        metadata={
+            "comment": str(comment.pk),
+            "after_lock": comment.after_lock,
             "assessment": str(locked_item.assessment_id),
             **grading_context(locked_item.assessment.candidate),
         },

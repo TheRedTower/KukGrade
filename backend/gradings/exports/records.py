@@ -475,12 +475,14 @@ class _Remark:
     text: str
     by: str
     after_lock: bool
+    edited: bool = False
 
 
 def _remark_list(item: CandidateAssessmentItem) -> list[_Remark]:
     """Every comment, and every change of mark that carries a reason (any
-    after the first mark, and any made after the lock), oldest first - what
-    the record screen lists under a requirement."""
+    after the first mark, and any made after the lock, but never a quiet
+    one), oldest first - what the record screen lists under a requirement,
+    an edited comment marked as edited."""
     remarks = [
         _Remark(
             change.changed_at,
@@ -490,7 +492,7 @@ def _remark_list(item: CandidateAssessmentItem) -> list[_Remark]:
             change.after_lock,
         )
         for change in item.changes.all()
-        if change.sequence > 1 or change.after_lock
+        if (change.sequence > 1 or change.after_lock) and not change.quiet
     ]
     remarks += [
         _Remark(
@@ -498,6 +500,7 @@ def _remark_list(item: CandidateAssessmentItem) -> list[_Remark]:
             f"“{comment.body}”",
             named(comment.author, comment.author_title),
             comment.after_lock,
+            comment.edited_at is not None,
         )
         for comment in item.comments.all()
     ]
@@ -506,7 +509,8 @@ def _remark_list(item: CandidateAssessmentItem) -> list[_Remark]:
 
 def _remark_text(remark: _Remark) -> str:
     lock = ", after the lock" if remark.after_lock else ""
-    return f"{remark.text} — {remark.by}, {pdf.moment(remark.at)}{lock}"
+    edited = ", edited" if remark.edited else ""
+    return f"{remark.text} — {remark.by}, {pdf.moment(remark.at)}{lock}{edited}"
 
 
 def _remarks(item: CandidateAssessmentItem) -> list[Paragraph]:

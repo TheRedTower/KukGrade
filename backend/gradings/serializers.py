@@ -18,6 +18,7 @@ from gradings.assessment_services import (
     assessment_marks_open,
     assessment_preparation_blocker,
     assessment_start_blocker,
+    comment_can_be_edited,
     item_change_needs_reason,
     item_mark_can_be_cleared,
 )
@@ -232,7 +233,16 @@ class GradingSessionSerializer(ModelSerializer):
 
         # Sent when cancelling a locked session; no screen reads it back. It
         # is kept on the model and in the audit log.
-        extra_kwargs = {"cancellation_reason": {"write_only": True}}
+        extra_kwargs = {
+            "cancellation_reason": {"write_only": True},
+            # The screen's own words (frontend forms.ts), not DRF's.
+            "title": {
+                "error_messages": {
+                    "required": "Session title is required.",
+                    "blank": "Session title is required.",
+                },
+            },
+        }
 
     def get_can_be_deleted(self, obj: GradingSession) -> bool:
         """Whether the requesting user may delete it, by the delete's own rule."""
@@ -605,11 +615,28 @@ class CandidateAssessmentSerializer(ModelSerializer):
 
 class AssessmentItemCommentSerializer(ModelSerializer):
     author_name = PersonNameField("author")
+    can_edit = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may reword this comment now: it is theirs, and "
+            "the candidate is being marked."
+        ),
+    )
 
     class Meta:
         model = AssessmentItemComment
-        fields = ("id", "author_name", "body", "created_at", "after_lock")
+        fields = (
+            "id",
+            "author_name",
+            "body",
+            "created_at",
+            "edited_at",
+            "after_lock",
+            "can_edit",
+        )
         read_only_fields = fields
+
+    def get_can_edit(self, obj: AssessmentItemComment) -> bool:
+        return comment_can_be_edited(obj, self.context["request"].user)
 
 
 COMMENT_MAX_LENGTH = 2000
@@ -637,6 +664,7 @@ class AssessmentItemResultChangeSerializer(ModelSerializer):
             "changed_at",
             "reason",
             "after_lock",
+            "quiet",
         )
         read_only_fields = fields
 
@@ -656,6 +684,20 @@ class AssessmentItemCommentRequestSerializer(serializers.Serializer):
     )
 
 
+class AssessmentItemCommentEditRequestSerializer(serializers.Serializer):
+    body = serializers.CharField(
+        max_length=COMMENT_MAX_LENGTH,
+        trim_whitespace=True,
+        error_messages={
+            "required": "A comment cannot be left empty. Cancel to keep it as it was.",
+            "blank": "A comment cannot be left empty. Cancel to keep it as it was.",
+            "max_length": (
+                f"A comment can be at most {COMMENT_MAX_LENGTH} characters. Shorten it."
+            ),
+        },
+    )
+
+
 class CandidateAssessmentItemSerializer(ModelSerializer):
     category_display = serializers.CharField(
         source="get_category_display",
@@ -670,8 +712,10 @@ class CandidateAssessmentItemSerializer(ModelSerializer):
         allow_blank=True,
         max_length=REASON_MAX_LENGTH,
         help_text=(
-            "Why the mark is changing. Not needed for the first mark on an item; "
-            "needed for every later change, including clearing it."
+            "Why the mark is changing. Not needed for the first mark on an item, "
+            "nor for a person fixing their own mark while the candidate is being "
+            "marked (see reason_required); needed for every other change, "
+            "including clearing it."
         ),
         error_messages={
             "max_length": (f"A reason can be at most {REASON_MAX_LENGTH} characters."),
@@ -687,8 +731,10 @@ class CandidateAssessmentItemSerializer(ModelSerializer):
     )
     reason_required = serializers.SerializerMethodField(
         help_text=(
-            "Whether the next change to this mark must say why: every change "
-            "after the first does, and after the lock every one does."
+            "Whether the viewer's next change to this mark must say why: every "
+            "change after the first does, and after the lock every one does, "
+            "except the viewer fixing their own mark while the candidate is "
+            "being marked, on an item no change has yet needed a reason for."
         ),
     )
     can_clear = serializers.SerializerMethodField(
@@ -745,7 +791,9 @@ class CandidateAssessmentItemSerializer(ModelSerializer):
 
     def get_reason_required(self, obj: CandidateAssessmentItem) -> bool:
         # The served log, so a list of items asks nothing more of the database.
-        return item_change_needs_reason(obj, has_changes=bool(obj.changes.all()))
+        return item_change_needs_reason(
+            obj, self.context["request"].user, list(obj.changes.all())
+        )
 
     def get_can_clear(self, obj: CandidateAssessmentItem) -> bool:
         return item_mark_can_be_cleared(obj)

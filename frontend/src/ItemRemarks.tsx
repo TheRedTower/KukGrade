@@ -30,10 +30,13 @@ function ByLine({ name, at, afterLock, edited }: { name: string; at: string; aft
 export function ItemRemarks({
   item,
   onEditComment,
+  offerEdit = true,
 }: {
   item: Remarked;
   /** Saves a reworded comment; rejecting keeps the box open with the text in it. */
   onEditComment?: (commentId: number, body: string) => Promise<unknown>;
+  /** Whether Edit is offered now (marks are open); a box already open stays. */
+  offerEdit?: boolean;
 }) {
   const [editingId, setEditingId] = useState<number | null>(null);
   // Closing the box brings Edit back; focus goes to it so a keyboard user is
@@ -85,7 +88,7 @@ export function ItemRemarks({
                 afterLock={comment.after_lock}
                 edited={comment.edited_at !== null}
               />
-              {onEditComment && comment.can_edit && (
+              {onEditComment && offerEdit && comment.can_edit && (
                 <>
                   {" "}
                   <button

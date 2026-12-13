@@ -1124,31 +1124,32 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         const theirs = { ...mine, id: 802, author_name: "Casey Reed", body: "Steady stance", can_edit: false };
         const items: CandidateAssessmentItem[] = [mockItem1, { ...mockItem2, comments: [mine, theirs] }, mockItem3];
         const edits: { url: string; body: string }[] = [];
-        stubFetch(
-          vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
-            const url = String(input);
-            if (/assessment-items\/1002\/comments\/801\/$/.test(url) && init?.method === "PATCH") {
-              const body = JSON.parse(String(init.body)).body as string;
-              edits.push({ url, body });
-              const edited = { ...mine, body, edited_at: "2026-09-18T10:40:00Z" };
-              items[1] = { ...items[1], comments: [edited, theirs] };
-              return jsonResponse(200, edited);
-            }
-            if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
-            if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
-            if (url.includes("/api/gradings/sessions/10/")) return jsonResponse(200, mockSession);
-            if (/\/api\/gradings\/candidates\/\d+\/$/.test(url)) return jsonResponse(200, mockCandidate);
-            if (url.includes("/summary/")) return jsonResponse(200, assessmentSummaryFor(items));
-            if (url.includes("/api/gradings/assessments/")) {
-              return jsonResponse(200, { count: 1, next: null, previous: null, results: [mockAssessment] });
-            }
-            if (url.includes("/api/gradings/assessment-items/")) {
-              return jsonResponse(200, { count: 3, next: null, previous: null, results: items });
-            }
-            return jsonResponse(404, { detail: "Not found" });
-          }),
-        );
-        return { edits };
+        const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (/assessment-items\/1002\/comments\/801\/$/.test(url) && init?.method === "PATCH") {
+            const body = JSON.parse(String(init.body)).body as string;
+            edits.push({ url, body });
+            const edited = { ...mine, body, edited_at: "2026-09-18T10:40:00Z" };
+            items[1] = { ...items[1], comments: [edited, theirs] };
+            return jsonResponse(200, edited);
+          }
+          if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+          if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
+          if (url.includes("/api/gradings/sessions/10/")) return jsonResponse(200, mockSession);
+          if (/\/api\/gradings\/candidates\/\d+\/$/.test(url)) return jsonResponse(200, mockCandidate);
+          if (url.includes("/summary/")) return jsonResponse(200, assessmentSummaryFor(items));
+          if (url.includes("/api/gradings/assessments/")) {
+            return jsonResponse(200, { count: 1, next: null, previous: null, results: [mockAssessment] });
+          }
+          if (url.includes("/api/gradings/assessment-items/")) {
+            return jsonResponse(200, { count: 3, next: null, previous: null, results: items });
+          }
+          return jsonResponse(404, { detail: "Not found" });
+        });
+        stubFetch(fetchMock);
+        const listReads = () =>
+          fetchMock.mock.calls.filter(([url]) => String(url).includes("/assessment-items/?")).length;
+        return { edits, listReads };
       }
 
       it("rewords it in place and shows it was edited", async () => {
@@ -1176,6 +1177,20 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         await waitFor(() => expect(row).toHaveTextContent("“Good kicks, low stance”"));
         expect(row).toHaveTextContent("edited");
         expect(screen.getByTestId("btn-comment-edit-801")).toHaveFocus();
+      });
+
+      it("reads the items again once the edit lands, so an older answer cannot bring the old words back", async () => {
+        const { listReads } = editMock();
+        const user = userEvent.setup();
+        render(<App />);
+        await screen.findByRole("heading", { name: "Alex Carter" });
+        const before = listReads();
+
+        await user.click(screen.getByTestId("btn-comment-edit-801"));
+        await user.type(screen.getByTestId("caw-comment-edit-input-801"), " today");
+        await user.click(screen.getByTestId("btn-comment-edit-save-801"));
+
+        await waitFor(() => expect(listReads()).toBeGreaterThan(before));
       });
 
       it("puts focus back on Edit when the edit is cancelled", async () => {

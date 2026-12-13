@@ -93,7 +93,7 @@ export function AssessmentItemRow({
   onEditComment,
 }: {
   item: CandidateAssessmentItem;
-  /** Marks and comments may change: the assessment is started, the session is open. */
+  /** Marks may change and comments be added or reworded: the assessment is started, the session is open. */
   canEdit: boolean;
   /** The mark this row is asking a reason for, when it is. */
   pendingResult: CandidateAssessmentItemResult | null;
@@ -191,7 +191,7 @@ export function AssessmentItemRow({
                 {attribution}
               </span>
             )}
-            <ItemRemarks item={item} onEditComment={canEdit ? onEditComment : undefined} />
+            <ItemRemarks item={item} onEditComment={onEditComment} offerEdit={canEdit} />
           </div>
         )}
       </div>
@@ -316,7 +316,9 @@ export function AssessmentItemRow({
           </div>
         )}
 
-        {isCommentOpen && canEdit && !isAsking && (
+        {/* Opened only while marks are open; once open it stays, so what was
+            typed is not lost if marking closes meanwhile (Save says why not). */}
+        {isCommentOpen && !isAsking && (
           <ItemDraftBox
             ariaLabel={`Comment on ${item.item_name}`}
             placeholder="Add a comment — what was observed"

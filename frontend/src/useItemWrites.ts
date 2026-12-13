@@ -123,5 +123,13 @@ export function useItemWrites({
     },
   });
 
-  return { writeKey, isSaving, patchItem, writeOptions };
+  // After a comment lands: a list read already in flight could bring the old
+  // comments back, so the list is read again, unless marks are still being
+  // saved (a read now would show older marks over those just chosen; the last
+  // of those writes reads the list, comments included).
+  const refetchItemsWhenIdle = () => {
+    if (writesInFlight.current === 0) queryClient.invalidateQueries({ queryKey: itemsKey });
+  };
+
+  return { isSaving, patchItem, refetchItemsWhenIdle, writeOptions };
 }

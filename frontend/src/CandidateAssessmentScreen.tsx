@@ -104,11 +104,10 @@ export function CandidateAssessmentScreen() {
     },
   });
 
-  const itemsKey = keys.candidateAssessmentItems(assessment?.id);
   const {
-    writeKey: itemWriteKey,
     isSaving: isSavingItems,
     patchItem,
+    refetchItemsWhenIdle,
     writeOptions,
   } = useItemWrites({
     assessmentId: assessment?.id,
@@ -118,17 +117,13 @@ export function CandidateAssessmentScreen() {
   });
 
   // A comment is added, or reworded by its author, never marked, so it needs
-  // none of the write ordering above: it is shown as soon as the server has it.
+  // none of the write ordering above: it is shown as soon as the server has it,
+  // and the list is read again once no mark is being saved.
   const addCommentMutation = useMutation({
     mutationFn: ({ itemId, body }: { itemId: number; body: string }) => addAssessmentItemComment(itemId, body),
     onSuccess: (comment, { itemId }) => {
       patchItem(itemId, (item) => ({ ...item, comments: [...item.comments, comment] }));
-      // Not while scores are still being saved: a refetch now would show the
-      // server's older values over the ones just chosen. The last of those
-      // writes refetches the list, comments included.
-      if (queryClient.isMutating({ mutationKey: itemWriteKey }) === 0) {
-        queryClient.invalidateQueries({ queryKey: itemsKey });
-      }
+      refetchItemsWhenIdle();
     },
     onError: (err) => setActionError(errorMessage(err, "The comment could not be added.")),
   });
@@ -141,6 +136,7 @@ export function CandidateAssessmentScreen() {
         ...item,
         comments: item.comments.map((comment) => (comment.id === edited.id ? edited : comment)),
       }));
+      refetchItemsWhenIdle();
     },
     onError: (err) => setActionError(errorMessage(err, "The comment could not be saved.")),
   });

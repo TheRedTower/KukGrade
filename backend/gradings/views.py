@@ -8,7 +8,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import mixins, status
 from rest_framework.decorators import action
 from rest_framework.request import Request
@@ -27,6 +27,7 @@ from gradings.assessment_services import (
     bulk_generate_candidate_assessments,
     bulk_start_candidate_assessments,
     delete_candidate_assessment,
+    edit_item_comment,
     generate_candidate_assessment,
     update_candidate_assessment,
     update_candidate_assessment_item,
@@ -91,6 +92,7 @@ from gradings.read_models import (
     with_overall_counts,
 )
 from gradings.serializers import (
+    AssessmentItemCommentEditRequestSerializer,
     AssessmentItemCommentRequestSerializer,
     AssessmentItemCommentSerializer,
     BulkAssessmentGenerationResultSerializer,
@@ -811,6 +813,7 @@ class CandidateAssessmentItemViewSet(
         "list": ("gradings.view_candidateassessmentitem",),
         "partial_update": ("gradings.change_candidateassessmentitem",),
         "comments": ("gradings.change_candidateassessmentitem",),
+        "comment": ("gradings.change_candidateassessmentitem",),
     }
 
     query_filters = (by_id("assessment", "assessment_id"),)
@@ -844,15 +847,15 @@ class CandidateAssessmentItemViewSet(
         return super().partial_update(request, *args, **kwargs)
 
     def get_queryset(self) -> QuerySet[CandidateAssessmentItem]:
+        # The assessment and its session decide whether a change needs a
+        # reason and whether a mark can be cleared (reason_required, can_clear).
+        items = CandidateAssessmentItem.objects.select_related(
+            "assessor",
+            "assessment__candidate__session",
+        ).order_by("assessment_id", "position")
+        # Only the list serves the item as found; a write serves what it saved.
         return (
-            # The assessment and its session decide whether a change needs a
-            # reason and whether a mark can be cleared (reason_required, can_clear).
-            CandidateAssessmentItem.objects.select_related(
-                "assessor",
-                "assessment__candidate__session",
-            )
-            .prefetch_related(*item_remarks())
-            .order_by("assessment_id", "position")
+            items.prefetch_related(*item_remarks()) if self.action == "list" else items
         )
 
     @extend_schema(
@@ -875,8 +878,43 @@ class CandidateAssessmentItemViewSet(
             cast(User, request.user),
         )
         return Response(
-            AssessmentItemCommentSerializer(comment).data,
+            AssessmentItemCommentSerializer(
+                comment, context=self.get_serializer_context()
+            ).data,
             status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        parameters=[OpenApiParameter("comment_id", int, OpenApiParameter.PATH)],
+        request=AssessmentItemCommentEditRequestSerializer,
+        responses=AssessmentItemCommentSerializer,
+    )
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path=r"comments/(?P<comment_id>\d+)",
+    )
+    def comment(
+        self,
+        request: Request,
+        *args: object,
+        comment_id: str,
+        **kwargs: object,
+    ) -> Response:
+        """Reword your own comment, while the candidate is being marked."""
+        item = self.get_object()
+        found = get_object_or_404(item.comments.all(), pk=comment_id)
+        serializer = AssessmentItemCommentEditRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        edited = edit_item_comment(
+            found,
+            str(serializer.validated_data["body"]),
+            cast(User, request.user),
+        )
+        return Response(
+            AssessmentItemCommentSerializer(
+                edited, context=self.get_serializer_context()
+            ).data,
         )
 
 

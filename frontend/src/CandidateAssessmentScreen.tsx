@@ -10,6 +10,7 @@ import { ActionBar } from "./ActionBar";
 import { Alert } from "./Alert";
 import {
   addAssessmentItemComment,
+  editAssessmentItemComment,
   CandidateAssessmentItemResult,
   deleteCandidateAssessment,
   generateCandidateAssessment,
@@ -112,11 +113,12 @@ export function CandidateAssessmentScreen() {
   } = useItemWrites({
     assessmentId: assessment?.id,
     candidateId: numCandidateId,
+    beingMarked: assessment?.status === "IN_PROGRESS" && Boolean(session?.marking_open),
     onError: (err) => setActionError(errorMessage(err, "This mark could not be saved.")),
   });
 
-  // A comment is added, never changed, so it needs none of the write ordering
-  // above: it is shown as soon as the server has it.
+  // A comment is added, or reworded by its author, never marked, so it needs
+  // none of the write ordering above: it is shown as soon as the server has it.
   const addCommentMutation = useMutation({
     mutationFn: ({ itemId, body }: { itemId: number; body: string }) => addAssessmentItemComment(itemId, body),
     onSuccess: (comment, { itemId }) => {
@@ -129,6 +131,18 @@ export function CandidateAssessmentScreen() {
       }
     },
     onError: (err) => setActionError(errorMessage(err, "The comment could not be added.")),
+  });
+
+  const editCommentMutation = useMutation({
+    mutationFn: ({ itemId, commentId, body }: { itemId: number; commentId: number; body: string }) =>
+      editAssessmentItemComment(itemId, commentId, body),
+    onSuccess: (edited, { itemId }) => {
+      patchItem(itemId, (item) => ({
+        ...item,
+        comments: item.comments.map((comment) => (comment.id === edited.id ? edited : comment)),
+      }));
+    },
+    onError: (err) => setActionError(errorMessage(err, "The comment could not be saved.")),
   });
 
   const deleteAssessmentMutation = useMutation({
@@ -329,6 +343,9 @@ export function CandidateAssessmentScreen() {
                   }}
                   onCloseComment={() => setOpenCommentId((current) => (current === item.id ? null : current))}
                   onAddComment={(body) => addCommentMutation.mutateAsync({ itemId: item.id, body })}
+                  onEditComment={(commentId, body) =>
+                    editCommentMutation.mutateAsync({ itemId: item.id, commentId, body })
+                  }
                 />
               ))}
             </div>

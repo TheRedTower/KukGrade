@@ -94,7 +94,8 @@ its path (`kukgrade/middleware.py`). Django permissions are the authority; the
 
 **History is reproducible.** Generating an assessment copies every requirement's text
 into immutable per-candidate rows, so editing the syllabus later cannot change a past
-grading. Promotions, finalised outcomes, item comments, mark changes and audit events
+grading. Promotions, finalised outcomes, item comments (but for their author rewording one
+while the candidate is being marked), mark changes and audit events
 are immutable, by one guard (`kukgrade/kept.py`); imported records are voided, never
 deleted. The database holds the same line with triggers (django-pgtrigger), so raw SQL,
 `psql` or a later migration is refused too. It also keeps what a final decision rests on:
@@ -109,12 +110,17 @@ purpose (removing a proposal with its assessment, the demo's reset) go through
 of modules allowed to.
 
 **Marks are logged, never rewritten.** An item is Met or Not met; a category's result is
-worked out from its items and never stored. Free text on an item is an append-only log of
+worked out from its items and never stored. Free text on an item is a log of
 comments (`AssessmentItemComment`), each keeping its author and time, holding shortfalls and
-positive observations alike; the assessment's overall observation is
+positive observations alike; its author may reword one (`edited_at`) only while the session
+is open and the assessment in progress, which the database holds too (`kept.WINDOW`); the assessment's overall observation is
 `CandidateAssessment.notes`, and there is no separate praise field. Every change to a mark
 after the first carries a written reason in an append-only log
-(`AssessmentItemResultChange`); there is no reopen. After the session locks only the
+(`AssessmentItemResultChange`), except a quiet change (`quiet`): a person fixing their own
+mark (or an unmarked item) while the session is open and the assessment in progress, on an
+item no change has needed a reason for (`assessment_services.quiet_change_allowed`, which
+the write, the served `reason_required` and the database's `kept.WINDOW` trigger follow).
+A quiet change is kept but shown in no history; there is no reopen. After the session locks only the
 authorised Master may change a mark, always with a reason, or add a comment, until that
 candidate's final decision; those entries carry `after_lock`.
 

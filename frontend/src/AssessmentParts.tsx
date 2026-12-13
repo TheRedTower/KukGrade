@@ -69,13 +69,14 @@ export function DeleteAssessmentDialog({
 /**
  * One requirement, as a divider-led row.
  *
- * Two verdict targets. The first mark on an item is made at once. Changing a
- * mark afterwards, or clearing it with `Clear` (which sits with the row tools
- * rather than in the verdict group), asks for the reason first, and the reason
- * and the change are kept: every change is on the record, whoever made it. A
- * clear also erases who assessed the item and when (the
- * `candidate_item_assessor_matches_result` constraint nulls both when a result
- * returns to `NOT_ASSESSED`), so the prompt says so.
+ * Two verdict targets. The first mark on an item is made at once, and so is a
+ * person fixing their own mark while marking, `Clear` included (the item's
+ * served `reason_required` is false for them; the mark can simply be set
+ * again). Any other change, or clearing it with `Clear` (which sits with the
+ * row tools rather than in the verdict group), asks for the reason first, and
+ * the reason and the change are kept. A clear also erases who assessed the
+ * item and when (the `candidate_item_assessor_matches_result` constraint nulls
+ * both when a result returns to `NOT_ASSESSED`), so that prompt says so.
  */
 export function AssessmentItemRow({
   item,
@@ -89,6 +90,7 @@ export function AssessmentItemRow({
   onToggleComment,
   onCloseComment,
   onAddComment,
+  onEditComment,
 }: {
   item: CandidateAssessmentItem;
   /** Marks and comments may change: the assessment is started, the session is open. */
@@ -105,6 +107,8 @@ export function AssessmentItemRow({
   /** Closes this row's comment box only, whatever else has been opened since. */
   onCloseComment: () => void;
   onAddComment: (body: string) => Promise<unknown>;
+  /** Rewords one of the viewer's own comments. */
+  onEditComment: (commentId: number, body: string) => Promise<unknown>;
 }) {
   const clearButtonRef = useRef<HTMLButtonElement>(null);
   const metButtonRef = useRef<HTMLButtonElement>(null);
@@ -139,7 +143,8 @@ export function AssessmentItemRow({
   // Whether the mark can be taken away, and whether changing it must say why,
   // are served on the item by the rules the write checks (a completed
   // assessment keeps its required marks; every change after the first, and
-  // every one after the lock, says why).
+  // every one after the lock, says why, except the viewer fixing their own
+  // mark while marking).
   const canClear = canEdit && item.can_clear;
   const hasHistory = item.changes.length > 0;
   const choose = (result: CandidateAssessmentItemResult) => {
@@ -186,7 +191,7 @@ export function AssessmentItemRow({
                 {attribution}
               </span>
             )}
-            <ItemRemarks item={item} />
+            <ItemRemarks item={item} onEditComment={canEdit ? onEditComment : undefined} />
           </div>
         )}
       </div>
@@ -296,7 +301,12 @@ export function AssessmentItemRow({
               <button
                 type="button"
                 className="caw-row-tool meta"
-                onClick={() => onAskChange("NOT_ASSESSED")}
+                onClick={() => {
+                  choose("NOT_ASSESSED");
+                  // Cleared at once, this button goes with the mark: focus waits on
+                  // the verdicts rather than dropping to the page.
+                  if (!item.reason_required) metButtonRef.current?.focus();
+                }}
                 data-testid={`btn-clear-${item.id}`}
                 ref={clearButtonRef}
               >

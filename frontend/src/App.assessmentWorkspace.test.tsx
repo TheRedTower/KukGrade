@@ -158,6 +158,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         body: "Guard dropped on turn",
         created_at: "2026-09-18T10:20:00Z",
         after_lock: false,
+        edited_at: null,
+        can_edit: false,
       },
     ],
     changes: [],
@@ -446,6 +448,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
           body: "Bow was crisp and unhurried; best in the group.",
           created_at: "2026-09-18T10:20:00Z",
           after_lock: false,
+          edited_at: null,
+          can_edit: false,
         },
       ],
       changes: [],
@@ -508,6 +512,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
           body: "Confirmed on the recording.",
           created_at: "2026-09-19T09:00:00Z",
           after_lock: true,
+          edited_at: null,
+          can_edit: false,
         },
       ],
       changes: [
@@ -519,6 +525,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
           changed_at: "2026-09-18T10:00:00Z",
           reason: "",
           after_lock: false,
+          quiet: false,
         },
         {
           sequence: 2,
@@ -528,6 +535,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
           changed_at: "2026-09-18T10:30:00Z",
           reason: "Repeated cleanly on the second attempt.",
           after_lock: false,
+          quiet: false,
         },
       ],
     };
@@ -1082,6 +1090,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             body,
             created_at: "2026-09-18T11:00:00Z",
             after_lock: false,
+            edited_at: null,
+            can_edit: false,
           };
           const id = Number(url.match(/assessment-items\/(\d+)\//)?.[1]);
           const at = items.findIndex((item) => item.id === id);
@@ -1099,6 +1109,89 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
       stubFetch(fetchMock);
       return { posts };
     }
+
+    describe("editing your own comment", () => {
+      function editMock() {
+        const mine = {
+          id: 801,
+          author_name: "Lee Coach",
+          body: "Good kicks",
+          created_at: "2026-09-18T10:30:00Z",
+          after_lock: false,
+          edited_at: null as string | null,
+          can_edit: true,
+        };
+        const theirs = { ...mine, id: 802, author_name: "Casey Reed", body: "Steady stance", can_edit: false };
+        const items: CandidateAssessmentItem[] = [mockItem1, { ...mockItem2, comments: [mine, theirs] }, mockItem3];
+        const edits: { url: string; body: string }[] = [];
+        stubFetch(
+          vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+            const url = String(input);
+            if (/assessment-items\/1002\/comments\/801\/$/.test(url) && init?.method === "PATCH") {
+              const body = JSON.parse(String(init.body)).body as string;
+              edits.push({ url, body });
+              const edited = { ...mine, body, edited_at: "2026-09-18T10:40:00Z" };
+              items[1] = { ...items[1], comments: [edited, theirs] };
+              return jsonResponse(200, edited);
+            }
+            if (url.includes("/api/choices/")) return jsonResponse(200, CHOICES);
+            if (url.includes("/api/auth/me/")) return jsonResponse(200, authUser);
+            if (url.includes("/api/gradings/sessions/10/")) return jsonResponse(200, mockSession);
+            if (/\/api\/gradings\/candidates\/\d+\/$/.test(url)) return jsonResponse(200, mockCandidate);
+            if (url.includes("/summary/")) return jsonResponse(200, assessmentSummaryFor(items));
+            if (url.includes("/api/gradings/assessments/")) {
+              return jsonResponse(200, { count: 1, next: null, previous: null, results: [mockAssessment] });
+            }
+            if (url.includes("/api/gradings/assessment-items/")) {
+              return jsonResponse(200, { count: 3, next: null, previous: null, results: items });
+            }
+            return jsonResponse(404, { detail: "Not found" });
+          }),
+        );
+        return { edits };
+      }
+
+      it("rewords it in place and shows it was edited", async () => {
+        const { edits } = editMock();
+        const user = userEvent.setup();
+        render(<App />);
+        await screen.findByRole("heading", { name: "Alex Carter" });
+
+        expect(screen.queryByTestId("btn-comment-edit-802")).toBeNull();
+        await user.click(
+          screen.getByRole("button", { name: /^Edit your comment from .+ on Ap Cha Gi \(Front Kick\)$/ }),
+        );
+        const box = screen.getByTestId("caw-comment-edit-input-801");
+        expect(box).toHaveValue("Good kicks");
+        await user.clear(box);
+        await user.type(box, "Good kicks, low stance");
+        await user.click(screen.getByTestId("btn-comment-edit-save-801"));
+
+        await waitFor(() =>
+          expect(edits).toEqual([
+            { url: expect.stringContaining("/assessment-items/1002/comments/801/"), body: "Good kicks, low stance" },
+          ]),
+        );
+        const row = await screen.findByTestId("remark-comment-801");
+        await waitFor(() => expect(row).toHaveTextContent("“Good kicks, low stance”"));
+        expect(row).toHaveTextContent("edited");
+        expect(screen.getByTestId("btn-comment-edit-801")).toHaveFocus();
+      });
+
+      it("puts focus back on Edit when the edit is cancelled", async () => {
+        const { edits } = editMock();
+        const user = userEvent.setup();
+        render(<App />);
+        await screen.findByRole("heading", { name: "Alex Carter" });
+
+        await user.click(screen.getByTestId("btn-comment-edit-801"));
+        await user.keyboard("{Escape}");
+
+        expect(screen.queryByTestId("caw-comment-edit-input-801")).toBeNull();
+        expect(screen.getByTestId("btn-comment-edit-801")).toHaveFocus();
+        expect(edits).toEqual([]);
+      });
+    });
 
     describe("who may comment", () => {
       function stateMock(options: {
@@ -1247,6 +1340,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             body: "Sent text",
             created_at: "2026-09-18T11:00:00Z",
             after_lock: false,
+            edited_at: null,
+            can_edit: false,
           }) as Response,
         );
         await waitFor(() => expect(screen.queryByTestId("caw-comment-input-1003")).toBeNull());
@@ -1643,7 +1738,12 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
   // refetch shows what was really stored.
   // `withCounts`: a save answers with the assessment's counts as it left them,
   // as the real server now does; off, it answers with the item alone.
-  function scoringServer(initial: CandidateAssessmentItem[], withCounts = false) {
+  function scoringServer(
+    initial: CandidateAssessmentItem[],
+    withCounts = false,
+    saved: { reasonRequired?: boolean } = {},
+    assessmentServed: typeof mockAssessment = mockAssessment,
+  ) {
     const items = new Map(initial.map((item) => [item.id, { ...item }]));
     const pending: {
       itemId: number;
@@ -1667,12 +1767,12 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             result: body.result,
             reason: body.reason,
             save: () => {
-              const saved = itemSaved(items.get(itemId)!, body.result);
-              items.set(itemId, saved);
+              const answer = itemSaved(items.get(itemId)!, body.result, saved);
+              items.set(itemId, answer);
               respond(
                 jsonResponse(
                   200,
-                  withCounts ? { ...saved, assessment_summary: assessmentSummaryFor([...items.values()]) } : saved,
+                  withCounts ? { ...answer, assessment_summary: assessmentSummaryFor([...items.values()]) } : answer,
                 ),
               );
             },
@@ -1689,7 +1789,9 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
       const current = [...items.values()];
       if (url.includes("/summary/")) return Promise.resolve(jsonResponse(200, assessmentSummaryFor(current)));
       if (url.includes("/api/gradings/assessments/")) {
-        return Promise.resolve(jsonResponse(200, { count: 1, next: null, previous: null, results: [mockAssessment] }));
+        return Promise.resolve(
+          jsonResponse(200, { count: 1, next: null, previous: null, results: [assessmentServed] }),
+        );
       }
       if (url.includes("/api/gradings/assessment-items/")) {
         return Promise.resolve(
@@ -1745,22 +1847,36 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     await screen.findByRole("heading", { name: "Alex Carter" });
 
     await user.click(screen.getByTestId("btn-met-1003"));
-    // The mark is already there as far as the screen goes, so changing it
-    // asks why; the change waits for the first write to land.
+    // Fixing your own first mark straight away: the change waits for the
+    // first write to land.
     await user.click(screen.getByTestId("btn-not-met-1003"));
-    await user.type(screen.getByTestId("caw-reason-input-1003"), "Changed my mind.{Enter}");
     await waitFor(() => expect(server.pending).toHaveLength(1));
-    expect(server.pending[0].reason).toBeUndefined();
-    // The reason stays on screen, held, until the server has the change.
-    expect(screen.getByTestId("caw-reason-input-1003")).toHaveAttribute("readonly");
+    expect(server.pending[0].result).toBe("MET");
 
     server.pending[0].save();
     await waitFor(() => expect(server.pending).toHaveLength(2));
     expect(server.pending[1].result).toBe("NOT_MET");
-    expect(server.pending[1].reason).toBe("Changed my mind.");
     server.pending[1].save();
 
     await waitFor(() => expect(screen.getByTestId("btn-not-met-1003")).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("asks why for a quick second change once the assessment is completed", async () => {
+    // Completed, so a first mark needs no reason but every later change does,
+    // even before the first mark's answer has come back.
+    const completed = { ...mockAssessment, status: "COMPLETED" as const, status_display: "Completed" };
+    const server = scoringServer([mockItem1, mockItem2, unmarked(mockItem3)], false, {}, completed);
+    stubFetch(server.fetchMock);
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Alex Carter" });
+
+    await user.click(screen.getByTestId("btn-met-1003"));
+    await waitFor(() => expect(server.pending).toHaveLength(1));
+    await user.click(screen.getByTestId("btn-not-met-1003"));
+
+    expect(screen.getByTestId("caw-change-prompt-1003")).toBeVisible();
+    expect(server.pending).toHaveLength(1);
   });
 
   describe("changing a mark", () => {
@@ -1788,6 +1904,8 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
       await user.click(screen.getByTestId("btn-reason-save-1001"));
       await waitFor(() => expect(server.pending).toHaveLength(1));
       expect(server.pending[0]).toMatchObject({ itemId: 1001, result: "NOT_MET", reason: "Saw it again on review." });
+      // The reason stays on screen, held, until the server has the change.
+      expect(screen.getByTestId("caw-reason-input-1001")).toHaveAttribute("readonly");
       server.pending[0].save();
 
       await waitFor(() => expect(screen.queryByTestId("caw-change-prompt-1001")).toBeNull());
@@ -1808,6 +1926,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             changed_at: "2026-09-18T10:00:00Z",
             reason: "",
             after_lock: false,
+            quiet: false,
           },
           {
             sequence: 2,
@@ -1817,6 +1936,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             changed_at: "2026-09-18T10:05:00Z",
             reason: "Wrong item.",
             after_lock: false,
+            quiet: false,
           },
         ],
       });
@@ -1833,6 +1953,64 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
       await user.type(screen.getByTestId("caw-reason-input-1003"), "The right item, now seen.{Enter}");
       await waitFor(() => expect(server.pending).toHaveLength(1));
       expect(server.pending[0]).toMatchObject({ itemId: 1003, result: "MET", reason: "The right item, now seen." });
+    });
+
+    it("changes your own mark without asking why", async () => {
+      const own = itemServed(mockItem1, { reasonRequired: false });
+      const server = scoringServer([own, mockItem2, mockItem3], false, { reasonRequired: false });
+      stubFetch(server.fetchMock);
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByRole("heading", { name: "Alex Carter" });
+
+      await user.click(screen.getByTestId("btn-not-met-1001"));
+
+      expect(screen.queryByTestId("caw-change-prompt-1001")).toBeNull();
+      await waitFor(() => expect(server.pending).toHaveLength(1));
+      expect(server.pending[0]).toMatchObject({ itemId: 1001, result: "NOT_MET", reason: undefined });
+    });
+
+    it("clears your own mark without asking why", async () => {
+      const own = itemServed(mockItem1, { reasonRequired: false });
+      const server = scoringServer([own, mockItem2, mockItem3], false, { reasonRequired: false });
+      stubFetch(server.fetchMock);
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByRole("heading", { name: "Alex Carter" });
+
+      await user.click(screen.getByTestId("btn-clear-1001"));
+
+      expect(screen.queryByTestId("caw-change-prompt-1001")).toBeNull();
+      await waitFor(() => expect(server.pending).toHaveLength(1));
+      expect(server.pending[0]).toMatchObject({ itemId: 1001, result: "NOT_ASSESSED", reason: undefined });
+      // Clear goes once the mark has: focus waits on the verdicts, not the page.
+      expect(screen.getByTestId("btn-met-1001")).toHaveFocus();
+    });
+
+    it("never asks why through a run of fixes to your own mark", async () => {
+      const server = scoringServer([mockItem1, mockItem2, unmarked(mockItem3)], false, { reasonRequired: false });
+      stubFetch(server.fetchMock);
+      const user = userEvent.setup();
+      render(<App />);
+      await screen.findByRole("heading", { name: "Alex Carter" });
+
+      // A first mark, then a fix before it has even landed.
+      await user.click(screen.getByTestId("btn-met-1003"));
+      await user.click(screen.getByTestId("btn-not-met-1003"));
+      expect(screen.queryByTestId("caw-change-prompt-1003")).toBeNull();
+      await waitFor(() => expect(server.pending).toHaveLength(1));
+      server.pending[0].save();
+      await waitFor(() => expect(server.pending).toHaveLength(2));
+      server.pending[1].save();
+      await user.click(screen.getByTestId("btn-met-1003"));
+
+      expect(screen.queryByTestId("caw-change-prompt-1003")).toBeNull();
+      await waitFor(() => expect(server.pending).toHaveLength(3));
+      expect(server.pending.map((write) => [write.result, write.reason])).toEqual([
+        ["MET", undefined],
+        ["NOT_MET", undefined],
+        ["MET", undefined],
+      ]);
     });
 
     it("keeps the reason, and says why, when the change is refused", async () => {
@@ -1864,6 +2042,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             changed_at: "2026-09-18T10:00:00Z",
             reason: "",
             after_lock: false,
+            quiet: false,
           },
           {
             sequence: 2,
@@ -1873,6 +2052,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
             changed_at: "2026-09-19T09:30:00Z",
             reason: "Dropped the guard on the replay.",
             after_lock: false,
+            quiet: false,
           },
         ],
       };

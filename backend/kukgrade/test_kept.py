@@ -9,7 +9,8 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
+from django.utils import timezone
 
 from audit.models import AuditEvent
 from gradings.assessment_services import add_item_comment
@@ -245,7 +246,8 @@ def test_a_comment_and_a_mark_change_go_only_with_their_item() -> None:
     change = AssessmentItemResultChange.objects.get(item=item)
 
     for table, column, row in (
-        (AssessmentItemComment._meta.db_table, "body", comment.pk),
+        # Its words change only through an edit (below); who wrote it, never.
+        (AssessmentItemComment._meta.db_table, "author_title", comment.pk),
         (AssessmentItemResultChange._meta.db_table, "reason", change.pk),
     ):
         _refused(f"UPDATE {table} SET {column} = 'x' WHERE id = %s", row)  # noqa: S608
@@ -457,3 +459,125 @@ def test_a_finished_import_stays_as_it_ended(ending: str) -> None:
     _refused(f"UPDATE {table} SET uploaded_by_title = 'x' WHERE id = %s", batch.pk)  # noqa: S608
     _sql(f"UPDATE {table} SET updated_at = now() WHERE id = %s", batch.pk)  # noqa: S608
     _refused(f"DELETE FROM {table} WHERE id = %s", batch.pk)  # noqa: S608
+
+
+# --------------------------------------------------------------------------
+# A quiet mark change, and a comment edit, only while marking
+# --------------------------------------------------------------------------
+
+
+def _marked_item(name: str = "a", *, reasoned: bool = False) -> CandidateAssessmentItem:
+    from gradings.assessment_services import update_candidate_assessment_item
+
+    prepared = assessment(
+        candidate=candidate(session=grading_session(status=GradingSession.Status.OPEN)),
+        status=CandidateAssessment.Status.IN_PROGRESS,
+    )
+    item = prepared.items.first()
+    assert item is not None
+    update_candidate_assessment_item(
+        item, result="MET", assessor=user(f"window-{name}@example.com")
+    )
+    if reasoned:
+        update_candidate_assessment_item(
+            item,
+            result="NOT_MET",
+            reason="Missed a kick.",
+            assessor=user(f"window-{name}-reviser@example.com"),
+        )
+    item.refresh_from_db()
+    return item
+
+
+def _quiet_change(item: CandidateAssessmentItem, **fields: object) -> None:
+    last = item.changes.order_by("-sequence").first()
+    assert last is not None
+    AssessmentItemResultChange.objects.bulk_create(
+        [
+            AssessmentItemResultChange(
+                item=item,
+                sequence=last.sequence + 1,
+                from_result=item.result,
+                to_result="NOT_ASSESSED",
+                changed_by_id=last.changed_by_id,
+                quiet=True,
+                **fields,
+            )
+        ]
+    )
+
+
+def test_a_quiet_change_is_refused_outside_the_marking_window() -> None:
+    completed = _marked_item()
+    arrange(
+        CandidateAssessment.objects.filter(pk=completed.assessment_id),
+        status=CandidateAssessment.Status.COMPLETED,
+        completed_at=timezone.now(),
+    )
+    locked = _marked_item("locked")
+    arrange(
+        GradingSession.objects.filter(pk=locked.assessment.candidate.session_id),
+        status=GradingSession.Status.LOCKED,
+    )
+
+    for item in (completed, locked):
+        with pytest.raises(DatabaseError, match="kept"), transaction.atomic():
+            _quiet_change(item)
+    with kept.bypassing(AssessmentItemResultChange, reason="The demo's past marks."):
+        _quiet_change(completed)
+    assert completed.changes.filter(quiet=True).count() == 1
+
+
+def test_a_quiet_change_is_refused_after_a_reasoned_one() -> None:
+    item = _marked_item(reasoned=True)
+
+    with pytest.raises(DatabaseError, match="kept"), transaction.atomic():
+        _quiet_change(item)
+
+
+def test_a_quiet_row_has_no_reason_and_is_not_after_the_lock() -> None:
+    item = _marked_item()
+
+    for fields in ({"reason": "Oops."}, {"after_lock": True}):
+        with pytest.raises(IntegrityError), transaction.atomic():
+            _quiet_change(item, **fields)
+    _quiet_change(item)
+
+
+def test_a_comment_body_changes_only_while_marking() -> None:
+    marking = _marked_item("comment-open")
+    done = _marked_item("comment-done")
+    comments = {
+        item.pk: add_item_comment(item, "Good kicks.", user(f"c-{item.pk}@example.com"))
+        for item in (marking, done)
+    }
+    arrange(
+        CandidateAssessment.objects.filter(pk=done.assessment_id),
+        status=CandidateAssessment.Status.COMPLETED,
+        completed_at=timezone.now(),
+    )
+    table = AssessmentItemComment._meta.db_table
+
+    _sql(
+        f"UPDATE {table} SET body = 'Low stance.' WHERE id = %s",
+        comments[marking.pk].pk,
+    )  # noqa: S608
+    _refused(
+        f"UPDATE {table} SET body = 'Low stance.' WHERE id = %s", comments[done.pk].pk
+    )  # noqa: S608
+    with kept.bypassing(AssessmentItemComment, reason="The demo's past comments."):
+        _sql(f"UPDATE {table} SET body = 'Seeded.' WHERE id = %s", comments[done.pk].pk)  # noqa: S608
+
+
+def test_a_comments_author_and_time_never_change() -> None:
+    item = _marked_item("comment-author")
+    comment = add_item_comment(item, "Good kicks.", user("c-author@example.com"))
+    other = user("c-other@example.com")
+    table = AssessmentItemComment._meta.db_table
+
+    _refused(
+        f"UPDATE {table} SET author_id = %s WHERE id = %s",  # noqa: S608
+        str(other.pk),
+        comment.pk,
+    )
+    _refused(f"UPDATE {table} SET created_at = now() WHERE id = %s", comment.pk)  # noqa: S608

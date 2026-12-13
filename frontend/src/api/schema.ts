@@ -628,6 +628,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/gradings/assessment-items/{id}/comments/{comment_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Reword your own comment, while the candidate is being marked. */
+        patch: operations["gradings_assessment_items_comments_partial_update"];
+        trace?: never;
+    };
     "/api/gradings/assessments/": {
         parameters: {
             query?: never;
@@ -1862,6 +1879,7 @@ export interface components {
          *     * `ASSESSMENT_DELETED` - Assessment deleted
          *     * `ITEM_RESULT_RECORDED` - Assessment item result recorded
          *     * `ITEM_COMMENT_ADDED` - Assessment item comment added
+         *     * `ITEM_COMMENT_EDITED` - Assessment item comment edited
          *     * `OUTCOME_CREATED` - Outcome record opened
          *     * `OUTCOME_PROPOSED` - Outcome proposed
          *     * `OUTCOME_FINALISED` - Outcome finalised
@@ -1890,7 +1908,7 @@ export interface components {
          *     * `LEGACY_RECORDS_MOVED` - Historical records moved to another person
          * @enum {string}
          */
-        ActionEnum: "SESSION_CREATED" | "SESSION_UPDATED" | "SESSION_TRANSITIONED" | "SESSION_DELETED" | "SESSION_ARCHIVED" | "SESSION_RESTORED" | "RECORDS_DOWNLOADED" | "SUMMARY_DOWNLOADED" | "GRADING_SHEETS_PRINTED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "CANDIDATE_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ITEM_RESULT_RECORDED" | "ITEM_COMMENT_ADDED" | "OUTCOME_CREATED" | "OUTCOME_PROPOSED" | "OUTCOME_FINALISED" | "PROMOTION_RECORDED" | "STUDENT_CREATED" | "STUDENT_UPDATED" | "STUDENT_STATUS_CHANGED" | "STUDENT_DELETED" | "USER_CREATED" | "USER_UPDATED" | "USER_AUTHORITY_CHANGED" | "USER_DELETED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_EXPIRED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_PERSON_MERGED" | "LEGACY_RECORDS_MOVED";
+        ActionEnum: "SESSION_CREATED" | "SESSION_UPDATED" | "SESSION_TRANSITIONED" | "SESSION_DELETED" | "SESSION_ARCHIVED" | "SESSION_RESTORED" | "RECORDS_DOWNLOADED" | "SUMMARY_DOWNLOADED" | "GRADING_SHEETS_PRINTED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "CANDIDATE_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ITEM_RESULT_RECORDED" | "ITEM_COMMENT_ADDED" | "ITEM_COMMENT_EDITED" | "OUTCOME_CREATED" | "OUTCOME_PROPOSED" | "OUTCOME_FINALISED" | "PROMOTION_RECORDED" | "STUDENT_CREATED" | "STUDENT_UPDATED" | "STUDENT_STATUS_CHANGED" | "STUDENT_DELETED" | "USER_CREATED" | "USER_UPDATED" | "USER_AUTHORITY_CHANGED" | "USER_DELETED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_EXPIRED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_PERSON_MERGED" | "LEGACY_RECORDS_MOVED";
         /** @description One age band, from its code: label, description and programme. */
         AgeBand: {
             readonly code: components["schemas"]["AgeBandEnum"];
@@ -1933,8 +1951,15 @@ export interface components {
             readonly body: string;
             /** Format: date-time */
             readonly created_at: string;
+            /**
+             * Format: date-time
+             * @description When its author last reworded it; empty if never.
+             */
+            readonly edited_at: string | null;
             /** @description Written after the session was locked. */
             readonly after_lock: boolean;
+            /** @description Whether the viewer may reword this comment now: it is theirs, and the candidate is being marked. */
+            readonly can_edit: boolean;
         };
         AssessmentItemCommentRequestRequest: {
             body: string;
@@ -1951,6 +1976,8 @@ export interface components {
             readonly reason: string;
             /** @description Made after the session was locked. */
             readonly after_lock: boolean;
+            /** @description Made while marking, by the person whose mark it was, so needed no reason and is not shown in the history. */
+            readonly quiet: boolean;
         };
         /**
          * @description Shape of one rollup block in `candidate_assessment_summary`.
@@ -2182,7 +2209,7 @@ export interface components {
             readonly assessed_at: string | null;
             readonly comments: components["schemas"]["AssessmentItemComment"][];
             readonly changes: components["schemas"]["AssessmentItemResultChange"][];
-            /** @description Whether the next change to this mark must say why: every change after the first does, and after the lock every one does. */
+            /** @description Whether the viewer's next change to this mark must say why: every change after the first does, and after the lock every one does, except the viewer fixing their own mark while the candidate is being marked, on an item no change has yet needed a reason for. */
             readonly reason_required: boolean;
             /** @description Whether this mark may be taken away: it has one, and a completed assessment keeps every required item marked. Whether the viewer may change marks at all is the assessment's marks_open. */
             readonly can_clear: boolean;
@@ -2214,7 +2241,7 @@ export interface components {
             readonly assessed_at: string | null;
             readonly comments: components["schemas"]["AssessmentItemComment"][];
             readonly changes: components["schemas"]["AssessmentItemResultChange"][];
-            /** @description Whether the next change to this mark must say why: every change after the first does, and after the lock every one does. */
+            /** @description Whether the viewer's next change to this mark must say why: every change after the first does, and after the lock every one does, except the viewer fixing their own mark while the candidate is being marked, on an item no change has yet needed a reason for. */
             readonly reason_required: boolean;
             /** @description Whether this mark may be taken away: it has one, and a completed assessment keeps every required item marked. Whether the viewer may change marks at all is the assessment's marks_open. */
             readonly can_clear: boolean;
@@ -3729,9 +3756,12 @@ export interface components {
             /** @description Rules only the server can check, run when it is saved. */
             checked_on_save: string[];
         };
+        PatchedAssessmentItemCommentEditRequestRequest: {
+            body?: string;
+        };
         PatchedCandidateAssessmentItemRequest: {
             result?: components["schemas"]["ResultEnum"];
-            /** @description Why the mark is changing. Not needed for the first mark on an item; needed for every later change, including clearing it. */
+            /** @description Why the mark is changing. Not needed for the first mark on an item, nor for a person fixing their own mark while the candidate is being marked (see reason_required); needed for every other change, including clearing it. */
             reason?: string;
         };
         PatchedCandidateAssessmentRequest: {
@@ -4466,7 +4496,7 @@ export interface operations {
     audit_events_list: {
         parameters: {
             query?: {
-                action?: "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "CANDIDATE_DELETED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "GRADING_SHEETS_PRINTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_EXPIRED" | "ITEM_COMMENT_ADDED" | "ITEM_RESULT_RECORDED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_MERGED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_RECORDS_MOVED" | "OUTCOME_CREATED" | "OUTCOME_FINALISED" | "OUTCOME_PROPOSED" | "PROMOTION_RECORDED" | "RECORDS_DOWNLOADED" | "SESSION_ARCHIVED" | "SESSION_CREATED" | "SESSION_DELETED" | "SESSION_RESTORED" | "SESSION_TRANSITIONED" | "SESSION_UPDATED" | "STUDENT_CREATED" | "STUDENT_DELETED" | "STUDENT_STATUS_CHANGED" | "STUDENT_UPDATED" | "SUMMARY_DOWNLOADED" | "USER_AUTHORITY_CHANGED" | "USER_CREATED" | "USER_DELETED" | "USER_UPDATED";
+                action?: "ASSESSMENT_COMPLETED" | "ASSESSMENT_DELETED" | "ASSESSMENT_GENERATED" | "ASSESSMENT_STARTED" | "ASSESSMENT_UPDATED" | "CANDIDATE_DELETED" | "CANDIDATE_REGISTERED" | "CANDIDATE_UPDATED" | "CANDIDATE_WITHDRAWN" | "GRADING_SHEETS_PRINTED" | "IMPORT_BATCH_CANCELLED" | "IMPORT_BATCH_COMMITTED" | "IMPORT_BATCH_EXPIRED" | "ITEM_COMMENT_ADDED" | "ITEM_COMMENT_EDITED" | "ITEM_RESULT_RECORDED" | "LEGACY_GRADING_LINKED" | "LEGACY_GRADING_RANK_RESOLVED" | "LEGACY_GRADING_UNLINKED" | "LEGACY_GRADING_VOIDED" | "LEGACY_PERSON_LATER" | "LEGACY_PERSON_LINKED" | "LEGACY_PERSON_MERGED" | "LEGACY_PERSON_NOT_A_STUDENT" | "LEGACY_PERSON_REOPENED" | "LEGACY_PERSON_SPLIT" | "LEGACY_RECORDS_MOVED" | "OUTCOME_CREATED" | "OUTCOME_FINALISED" | "OUTCOME_PROPOSED" | "PROMOTION_RECORDED" | "RECORDS_DOWNLOADED" | "SESSION_ARCHIVED" | "SESSION_CREATED" | "SESSION_DELETED" | "SESSION_RESTORED" | "SESSION_TRANSITIONED" | "SESSION_UPDATED" | "STUDENT_CREATED" | "STUDENT_DELETED" | "STUDENT_STATUS_CHANGED" | "STUDENT_UPDATED" | "SUMMARY_DOWNLOADED" | "USER_AUTHORITY_CHANGED" | "USER_CREATED" | "USER_DELETED" | "USER_UPDATED";
                 entity_id?: string;
                 entity_type?: "CandidateAssessment" | "CandidateAssessmentItem" | "CandidateOutcome" | "GradingCandidate" | "GradingSession" | "ImportBatch" | "LegacyGradingRecord" | "LegacyPerson" | "Promotion" | "Student" | "User";
                 occurred_from?: string;
@@ -5265,6 +5295,35 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentItemComment"];
+                };
+            };
+        };
+    };
+    gradings_assessment_items_comments_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: number;
+                /** @description A unique integer value identifying this candidate assessment item. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedAssessmentItemCommentEditRequestRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedAssessmentItemCommentEditRequestRequest"];
+                "multipart/form-data": components["schemas"]["PatchedAssessmentItemCommentEditRequestRequest"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

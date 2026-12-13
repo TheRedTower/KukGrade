@@ -13,6 +13,7 @@ from accounts.services import delete_platform_user
 from audit.models import AuditAction, AuditEvent
 from gradings.assessment_services import (
     add_item_comment,
+    edit_item_comment,
     update_candidate_assessment_item,
 )
 from gradings.models import (
@@ -28,6 +29,8 @@ from gradings.testing import (
     candidate,
     complete_assessment,
     grading_session,
+    master,
+    served,
     start_assessment,
     user,
 )
@@ -365,3 +368,163 @@ def test_the_api_needs_a_signed_in_person_who_may_mark() -> None:
     assert signed_out.post(url, {"body": "Hi."}, format="json").status_code == 403
     assert no_authority.post(url, {"body": "Hi."}, format="json").status_code == 403
     assert not item.comments.exists()
+
+
+# --- editing your own comment while marking ------------------------------------
+
+
+def comment_url(item: Any, comment: AssessmentItemComment) -> str:
+    return f"/api/gradings/assessment-items/{item.pk}/comments/{comment.pk}/"
+
+
+def test_the_author_edits_their_comment_while_marking() -> None:
+    item = started_item()
+    client = auth_client("editor@example.com")
+    comment = add_item_comment(
+        item, "Good kicks", User.objects.get(email="editor@example.com")
+    )
+
+    edited = client.patch(
+        comment_url(item, comment), {"body": "Good kicks, low stance"}, format="json"
+    )
+
+    assert edited.status_code == 200, edited.content
+    assert edited.json()["body"] == "Good kicks, low stance"
+    assert edited.json()["edited_at"] is not None
+    assert edited.json()["can_edit"] is True
+    comment.refresh_from_db()
+    assert comment.body == "Good kicks, low stance"
+    event = AuditEvent.objects.get(action=AuditAction.ITEM_COMMENT_EDITED)
+    added = AuditEvent.objects.get(action=AuditAction.ITEM_COMMENT_ADDED)
+    assert event.summary == (
+        f"Comment edited on {item.item_name} for student "
+        f"{item.assessment.candidate.student.wksa_id}."
+    )
+    assert event.metadata == added.metadata
+    assert "kicks" not in str(event.metadata).lower()
+
+
+def test_a_withdrawn_candidates_comment_is_not_offered_for_editing() -> None:
+    item = started_item()
+    client = auth_client("withdrawn-editor@example.com")
+    author = User.objects.get(email="withdrawn-editor@example.com")
+    add_item_comment(item, "Good kicks", author)
+    GradingCandidate.objects.filter(pk=item.assessment.candidate_id).update(
+        status=GradingCandidate.Status.WITHDRAWN,
+        withdrawal_reason=GradingCandidate.WithdrawalReason.OTHER,
+        withdrawal_note="Direct write for the test.",
+        withdrawn_by=user("edit-withdrawer@example.com"),
+        withdrawn_at=item.assessment.generated_at,
+    )
+
+    assert served(client, item)["comments"][0]["can_edit"] is False
+
+
+def test_someone_else_cannot_edit_a_comment() -> None:
+    item = started_item()
+    comment = add_item_comment(item, "Good kicks", user("first-author@example.com"))
+
+    refused = auth_client("not-author@example.com").patch(
+        comment_url(item, comment), {"body": "Bad kicks"}, format="json"
+    )
+
+    assert refused.status_code == 400
+    assert "comment" in refused.json()["error"]["fields"]
+    comment.refresh_from_db()
+    assert comment.body == "Good kicks"
+    assert (
+        served(auth_client("reader-of-comments@example.com"), item)["comments"][0][
+            "can_edit"
+        ]
+        is False
+    )
+
+
+def test_completion_closes_comment_editing() -> None:
+    item = started_item()
+    client = auth_client("closing-editor@example.com")
+    author = User.objects.get(email="closing-editor@example.com")
+    comment = add_item_comment(item, "Good kicks", author)
+    complete_assessment(item.assessment)
+
+    refused = client.patch(
+        comment_url(item, comment), {"body": "Edited late"}, format="json"
+    )
+
+    assert refused.status_code == 400
+    assert served(client, item)["comments"][0]["can_edit"] is False
+    comment.refresh_from_db()
+    assert comment.body == "Good kicks"
+
+
+def test_the_lock_closes_comment_editing() -> None:
+    # Still in progress, so only the lock stands between the Master and
+    # rewording their own comment.
+    item = started_item()
+    decider = master("comment-lock-master@example.com")
+    comment = add_item_comment(item, "Before the lock.", decider)
+    GradingSession.objects.filter(pk=item.assessment.candidate.session_id).update(
+        status=GradingSession.Status.LOCKED
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        edit_item_comment(comment, "Reworded.", decider)
+
+    assert "comment" in exc_info.value.message_dict
+    comment.refresh_from_db()
+    assert comment.body == "Before the lock."
+
+
+def test_resending_a_comment_unchanged_records_nothing() -> None:
+    item = started_item()
+    client = auth_client("same-text@example.com")
+    comment = add_item_comment(
+        item, "Good kicks", User.objects.get(email="same-text@example.com")
+    )
+    events = AuditEvent.objects.count()
+
+    same = client.patch(
+        comment_url(item, comment), {"body": " Good kicks "}, format="json"
+    )
+
+    assert same.status_code == 200
+    assert same.json()["edited_at"] is None
+    assert AuditEvent.objects.count() == events
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("", "A comment cannot be left empty. Cancel to keep it as it was."),
+        ("x" * 2001, "A comment can be at most 2000 characters. Shorten it."),
+    ],
+)
+def test_an_edited_comment_cannot_be_blank_or_too_long(body: str, message: str) -> None:
+    item = started_item()
+    client = auth_client(f"bad-edit-{len(body)}@example.com")
+    comment = add_item_comment(
+        item, "Good kicks", User.objects.get(email=f"bad-edit-{len(body)}@example.com")
+    )
+
+    refused = client.patch(comment_url(item, comment), {"body": body}, format="json")
+
+    assert refused.status_code == 400
+    assert refused.json()["error"]["message"] == message
+    comment.refresh_from_db()
+    assert comment.body == "Good kicks"
+
+
+def test_a_comment_on_another_item_is_not_found() -> None:
+    item = started_item()
+    client = auth_client("wrong-item-editor@example.com")
+    comment = add_item_comment(
+        item, "Good kicks", User.objects.get(email="wrong-item-editor@example.com")
+    )
+    other = item.assessment.items.exclude(pk=item.pk).first()
+    assert other is not None
+
+    missing = client.patch(
+        comment_url(other, comment), {"body": "Moved"}, format="json"
+    )
+
+    assert missing.status_code == 404

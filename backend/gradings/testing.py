@@ -42,6 +42,7 @@ from gradings.services import (
     build_candidate,
     transition_grading_session,
 )
+from kukgrade.testing import results
 from ranks.models import Rank
 from students.models import Student
 
@@ -215,6 +216,15 @@ def auth_client(email: str = "grading-api@example.com", **overrides: Any) -> API
     client = APIClient()
     client.force_authenticate(user=user(email, **overrides))
     return client
+
+
+def served(client: APIClient, item: CandidateAssessmentItem) -> dict[str, Any]:
+    """The item as `client` is served it (items are read through the list)."""
+    listed = client.get(
+        f"/api/gradings/assessment-items/?assessment={item.assessment_id}"
+    )
+    [row] = [r for r in results(listed) if r["id"] == item.pk]
+    return dict(row)
 
 
 def admin_request(email: str = "grading-admin@example.com") -> HttpRequest:

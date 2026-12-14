@@ -1077,13 +1077,9 @@ class OutcomeProposal(KeptModel):
             raise self.refusal(self.change_refused)
         super().check_before_save()
 
-    @staticmethod
-    def tidy_notes(notes: str | None) -> str:
-        return (notes or "").strip()
-
     def clean(self) -> None:
         super().clean()
-        self.proposal_notes = self.tidy_notes(self.proposal_notes)
+        self.proposal_notes = (self.proposal_notes or "").strip()
 
 
 class StagedDecision(models.Model):

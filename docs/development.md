@@ -512,17 +512,20 @@ The version is a single number in `backend/kukgrade/version.py`, kept equal to
    `0.2.0`, `0.2` and `latest`, plus the major from 1.0. The demo site runs `latest`
    unless it is pinned to a tag ([demo](demo.md)).
 6. **A fix to the newest release** takes the same road without what else is on `dev` (a
-   stable tag moves `latest`, so an older line is not patched this way). Make it on
-   `release/0.2.1`, branched from the commit the newest release was promoted from
-   (`git rev-parse v0.2.0^2`, which holds even once its `release/` branch is deleted), and
-   raise the version to `0.2.1` there; nothing from `dev` is ever merged into that branch.
-   Bring it into `dev` from a second branch that merges it with `dev` (conflicts are
-   settled there, and `dev` keeps its own version: set it back there if the merge took
-   `0.2.1`). Once that is merged (with a merge commit, as `dev` requires), the release
-   branch's tip is on `dev`: tag the candidate (`v0.2.1-rc.1`) on it and try it; a fix
-   that turns up goes on `release/0.2.1` and into `dev` the same way, as the next `-rc.N`.
-   Then promote `release/0.2.1` and tag `v0.2.1`. There is no shortcut into `prod`: no
-   change reaches it that `dev` does not already hold.
+   stable tag moves `latest`, so an older line is not patched this way):
+   - Make it on `release/0.2.1`, branched from the commit the newest release was promoted
+     from (`git rev-parse v0.2.0^2`, which holds even once its `release/` branch is
+     deleted), and raise the version to `0.2.1` there. Nothing from `dev` is ever merged
+     into that branch.
+   - Bring it into `dev` from a second branch that merges it with `dev`. Conflicts are
+     settled there, and `dev` keeps its own version: set it back there if the merge took
+     `0.2.1`. Once that is merged (with a merge commit, as `dev` requires), the release
+     branch's tip is on `dev`.
+   - Tag the candidate (`v0.2.1-rc.1`) on that tip and try it. A fix that turns up goes on
+     `release/0.2.1` and into `dev` the same way, as the next `-rc.N`.
+   - Promote `release/0.2.1` and tag `v0.2.1`.
+
+   There is no shortcut into `prod`: no change reaches it that `dev` does not already hold.
 
 The project page at kukgrade.co.uk is still built from `dev`. To have it change only with
 a release, set its production branch to `prod` in Cloudflare (Workers & Pages, kukgrade,

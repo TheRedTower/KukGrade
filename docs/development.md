@@ -459,13 +459,15 @@ CI. Merge one once its checks are green.
   (they need django-stubs 6) and TypeScript 7 (`openapi-typescript` does
   not support it yet). Security updates are still taken.
 - An override in `frontend/package.json` or `site/package.json` lifts a package that a
-  tool pins below its security fix. Today: `minimatch` 10 to 11 (GHSA-g3hv-75wg-m249),
-  which ESLint and typescript-eslint still ask for as `^10` and use only to match our own
-  config's file patterns; and, for the project page, `css-what` 7 to 8.1 (three advisories
-  on deeply nested or malformed selectors), which Astro's `svgo` and its `css-select`
-  still ask for as `^7` and use only on our own images (the built page is the same byte
-  for byte; css-what 8 loads only as a module, from Node 20.19, below the 22.12 the site
-  already needs). Remove an override once the tools ask for the fixed version themselves.
+  tool pins below its security fix. Today: for the project page, `css-what` 7 to 8.1
+  (three advisories on deeply nested or malformed selectors), which Astro's `svgo` and
+  its `css-select` still ask for as `^7` and use only on our own images (the built page
+  is the same byte for byte; css-what 8 loads only as a module, from Node 20.19, below the
+  22.12 the site already needs). Its key names the package alone: with a ranged key,
+  npm 10 (the one CI runs) left svgo's own copy at 7. Unranged, it holds every copy at 8,
+  a later major included, so run `npm explain css-what` whenever Astro moves: it shows
+  the range each tool asks for. Remove an override once the tools ask for the fixed
+  version themselves.
 - A package whose output is committed can fail CI until you add a follow-up commit to the
   Dependabot branch: `drf-spectacular` needs `schema.yml` regenerated,
   `openapi-typescript` needs `npm run generate:types`, `ruff` may need `ruff format`,

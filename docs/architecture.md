@@ -105,9 +105,9 @@ changes are refused a change, a delete or an addition (`gradings.models.kept_onc
 only an item's link back to the live syllabus may clear, when that syllabus goes. A finished import (imported, cancelled or
 expired) stays as it ended. Emptying a table with `TRUNCATE` is left to its owner: it is
 how Django resets a test database. The few services that change a kept row on
-purpose (removing a proposal with its assessment, the demo's reset) go through
-`kept.bypass_update` or `kept.bypass_delete` with their reason, and a test keeps the list
-of modules allowed to.
+purpose (such as removing the proposals with their assessment or session, the demo's
+reset) go through `kept.bypass_update`, `kept.bypass_delete` or `kept.bypassing` with
+their reason, and a test keeps the list of modules allowed to.
 
 **Marks are logged, never rewritten.** An item is Met or Not met; a category's result is
 worked out from its items and never stored. Free text on an item is a log of
@@ -120,7 +120,8 @@ after the first carries a written reason in an append-only log
 mark (or an unmarked item) while the session is open and the assessment in progress, on an
 item no change has needed a reason for (`assessment_services.quiet_change_allowed`, which
 the write, the served `reason_required` and the database's `kept.WINDOW` trigger follow).
-A quiet change is kept but shown in no history; there is no reopen. After the session locks only the
+A quiet change is kept (served in `changes` flagged `quiet`), left out of the item's history
+on screens, the record and its PDF, and named by one line in the audit log; there is no reopen. After the session locks only the
 authorised Master may change a mark, always with a reason, or add a comment, until that
 candidate's final decision; those entries carry `after_lock`.
 

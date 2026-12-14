@@ -119,9 +119,9 @@ response is marked `no-transform`, so Cloudflare leaves the page as built: its b
 (JavaScript detections) would otherwise add a script that the page's policy blocks. Its
 Git integration builds from `site/` with `npm run build` and runs `npx wrangler deploy` for
 its production branch, and a preview upload for any other branch (each gets a
-`*-kukgrade.<account>.workers.dev` link). The production branch is `dev` until the first
-stable release, because `prod` holds no `site/` before it; at that release it becomes
-`prod`, so the live page changes only with a release (Releasing, below).
+`*-kukgrade.<account>.workers.dev` link). The production branch is `dev` until it is set
+to `prod` in Cloudflare; from then the live page changes only with a release (Releasing,
+below).
 `npx wrangler deploy --dry-run` checks the configuration locally.
 
 **Width check** (the demo image running on port 6943; see `frontend/e2e/README.md`):
@@ -458,10 +458,14 @@ CI. Merge one once its checks are green.
   (Django 5.2 is long-term support to 2028), djangorestframework-stubs 3.17 and later
   (they need django-stubs 6) and TypeScript 7 (`openapi-typescript` does
   not support it yet). Security updates are still taken.
-- An override in `frontend/package.json` lifts a package that a tool pins below its
-  security fix. Today: `minimatch` 10 to 11 (GHSA-g3hv-75wg-m249), which ESLint and
-  typescript-eslint still ask for as `^10` and use only to match our own config's file
-  patterns. Remove an override once the tools ask for the fixed version themselves.
+- An override in `frontend/package.json` or `site/package.json` lifts a package that a
+  tool pins below its security fix. Today: `minimatch` 10 to 11 (GHSA-g3hv-75wg-m249),
+  which ESLint and typescript-eslint still ask for as `^10` and use only to match our own
+  config's file patterns; and, for the project page, `css-what` 7 to 8.1 (three advisories
+  on deeply nested or malformed selectors), which Astro's `svgo` and its `css-select`
+  still ask for as `^7` and use only on our own images (the built page is the same byte
+  for byte; css-what 8 loads only as a module, from Node 20.19, below the 22.12 the site
+  already needs). Remove an override once the tools ask for the fixed version themselves.
 - A package whose output is committed can fail CI until you add a follow-up commit to the
   Dependabot branch: `drf-spectacular` needs `schema.yml` regenerated,
   `openapi-typescript` needs `npm run generate:types`, `ruff` may need `ruff format`,
@@ -476,10 +480,10 @@ Two long-lived branches carry the whole flow:
 - **`dev`** is where work lands and where every release is tried first. Pull requests
   target it, and its CI must be green.
 - **`prod`** is stable. It only ever receives what `dev` has already proved, never a
-  change of its own. Proper releases are cut from it, and so is the demo site.
+  change of its own. Proper releases are cut from it.
 
 ```text
-feature branch ──PR──▶ dev ──tag vX.Y.Z-rc.N──▶ try it ──PR (merge commit)──▶ prod ──tag vX.Y.Z──▶ release
+feature branch ──PR──▶ dev ──tag vX.Y.Z-rc.N──▶ try it ──pin release/X.Y.Z──PR (merge commit)──▶ prod ──tag vX.Y.Z──▶ release
 ```
 
 The version is a single number in `backend/kukgrade/version.py`, kept equal to
@@ -500,22 +504,29 @@ The version is a single number in `backend/kukgrade/version.py`, kept equal to
 3. **Try it.** Run the candidate as a real deployment (the image tag goes in the compose
    file), work through the checks that matter for the change, and fix what turns up on
    `dev`. Each fix is a new candidate (`-rc.2`, ...).
-4. **Promote**: open a pull request from `dev` into `prod` and merge it with a merge commit
-   (not a squash), so `prod` holds the same commits `dev` proved. Nothing is committed to
-   `prod` directly.
+4. **Promote**: pin a branch at the candidate's commit (`release/X.Y.Z`), so work merged
+   into `dev` since cannot come along, open a pull request from it into `prod` and merge it
+   with a merge commit (not a squash), so `prod` holds the same commits the candidate proved.
+   Nothing is committed to `prod` directly.
 5. **Release**: tag the merge on `prod` as `vX.Y.Z` (no `-rc`). The workflow publishes
-   `0.2.0`, `0.2` and `latest`, plus the major from 1.0. The demo site follows `latest`
-   once there is one (see the [roadmap](roadmap.md)).
-6. **A fix to a release already out** takes the same road: it is made on `dev`, tried as a
-   new candidate (`v0.2.1-rc.1`), promoted and tagged `v0.2.1`. There is no shortcut into
-   `prod`, so `prod` is never ahead of `dev`.
+   `0.2.0`, `0.2` and `latest`, plus the major from 1.0. The demo site runs `latest`
+   unless it is pinned to a tag ([demo](demo.md)).
+6. **A fix to the newest release** takes the same road without what else is on `dev` (a
+   stable tag moves `latest`, so an older line is not patched this way). Make it on
+   `release/0.2.1`, branched from the commit the newest release was promoted from
+   (`git rev-parse v0.2.0^2`, which holds even once its `release/` branch is deleted), and
+   raise the version to `0.2.1` there; nothing from `dev` is ever merged into that branch.
+   Bring it into `dev` from a second branch that merges it with `dev` (conflicts are
+   settled there, and `dev` keeps its own version: set it back there if the merge took
+   `0.2.1`). Once that is merged (with a merge commit, as `dev` requires), the release
+   branch's tip is on `dev`: tag the candidate (`v0.2.1-rc.1`) on it and try it; a fix
+   that turns up goes on `release/0.2.1` and into `dev` the same way, as the next `-rc.N`.
+   Then promote `release/0.2.1` and tag `v0.2.1`. There is no shortcut into `prod`: no
+   change reaches it that `dev` does not already hold.
 
-The first stable release also needs the first promotion: `prod` starts as the repository's
-first commit, so no `latest` exists until a pull request from `dev` has been merged into it
-and tagged. A candidate publishes only its own tag, so pulling `latest` before then fails.
-Once that merge is on `prod`, change the project page's production branch from `dev` to
-`prod` in Cloudflare (Workers & Pages, kukgrade, Settings, Build, Branch control), so the
-page at kukgrade.co.uk changes only with a release from then on.
+The project page at kukgrade.co.uk is still built from `dev`. To have it change only with
+a release, set its production branch to `prod` in Cloudflare (Workers & Pages, kukgrade,
+Settings, Build, Branch control).
 
 The workflow enforces the rules rather than trusting memory: a tag whose number is not
 `VERSION` fails, a `-rc` tag must be on a commit that is on `dev`, and a stable tag must be
@@ -524,7 +535,9 @@ except push, to rehearse a release.
 
 Each tag also gets a page under
 [Releases](https://github.com/TheRedTower/KukGrade/releases), with notes written from the
-pull requests merged since the last one; a candidate is marked as a pre-release.
+pull requests merged since the last one; a candidate is marked as a pre-release. If a
+release changes what a role can do, or cannot be undone by going back to the release
+before it, say so at the top of its notes.
 
 The package is public, so a tag can be pulled without signing in.
 

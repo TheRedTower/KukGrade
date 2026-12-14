@@ -38,8 +38,9 @@ and shows who decided what.
   examinable for their rank and age band. A later syllabus change can never alter a past grading.
 - **The Master decides.** Instructors propose; only people with final-decision authority
   can make a result final, and promotion is a separate, deliberate step.
-- **Nothing is lost or quietly changed.** Finalised results are immutable, and an
-  append-only audit log records every sensitive action.
+- **Sealed results and an audit log.** Finalised results are immutable, and an
+  append-only audit log records every sensitive action, a marker fixing their own slip
+  included.
 - **Yours to run.** One Docker container with its own database, on your own server.
   Student data never leaves your hands.
 

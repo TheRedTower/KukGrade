@@ -3,7 +3,7 @@
 # requests that CI checks, so none of this is edited by hand
 # (.github/dependabot.yml; docs/development.md).
 # Each image is named once, in a FROM line, which is what Dependabot reads.
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS frontend-build
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci

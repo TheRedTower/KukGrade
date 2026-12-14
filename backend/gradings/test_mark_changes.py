@@ -1,4 +1,5 @@
-"""Marks on assessment items: the first needs no reason, every change after does."""
+"""Marks on assessment items: the first needs no reason, and nor does a person
+fixing their own mark while marking (a quiet change); every other change does."""
 
 from __future__ import annotations
 
@@ -25,6 +26,8 @@ from gradings.testing import (
     candidate,
     complete_assessment,
     grading_session,
+    master,
+    served,
     start_assessment,
     user,
 )
@@ -103,17 +106,21 @@ def test_a_reason_given_with_the_first_mark_is_kept() -> None:
     [(MET, NOT_MET), (NOT_MET, MET), (MET, NOT_ASSESSED), (NOT_MET, NOT_ASSESSED)],
 )
 @pytest.mark.parametrize("reason", ["", "   ", "\n"])
-def test_changing_a_mark_without_a_reason_is_refused_even_for_your_own(
+def test_changing_someone_elses_mark_without_a_reason_is_refused(
     first: str,
     second: str,
     reason: str,
 ) -> None:
     item = open_item()
-    marker = user(f"own-mark-{first}-{second}-{len(reason)}@example.com")
-    mark(item, first, marker)
+    mark(item, first, user(f"their-mark-{first}-{second}-{len(reason)}@example.com"))
 
     with pytest.raises(ValidationError) as exc_info:
-        mark(item, second, marker, reason)
+        mark(
+            item,
+            second,
+            user(f"other-{first}-{second}-{len(reason)}@example.com"),
+            reason,
+        )
 
     assert exc_info.value.message_dict["reason"] == ["Say why the mark is changing."]
     item.refresh_from_db()
@@ -166,12 +173,12 @@ def test_sequence_numbers_keep_counting() -> None:
     assert [c.sequence for c in item.changes.all()] == [1, 2, 3]
 
 
-def test_marking_an_item_again_after_it_was_cleared_needs_a_reason_too() -> None:
-    # The item is unmarked again, but this is not its first change: the log
-    # already holds the mark and the clear, so the next entry needs its reason.
+def test_marking_an_item_again_after_a_reasoned_clear_needs_a_reason_too() -> None:
+    # The item is unmarked again, but the log holds a clear that said why, so
+    # the next entry needs its reason: a reasoned change is never undone quietly.
     item = open_item()
     who = user("re-marker@example.com")
-    mark(item, MET, who)
+    mark(item, MET, user("cleared-marker@example.com"))
     mark(item, NOT_ASSESSED, who, "Wrong item.")
 
     with pytest.raises(ValidationError) as exc_info:
@@ -396,7 +403,9 @@ def test_the_api_takes_a_reason_and_serves_the_history() -> None:
     client = auth_client("api-marker@example.com")
     url = f"/api/gradings/assessment-items/{item.pk}/"
 
-    first = client.patch(url, {"result": "MET"}, format="json")
+    first = auth_client("api-first@example.com").patch(
+        url, {"result": "MET"}, format="json"
+    )
     refused = client.patch(url, {"result": "NOT_MET"}, format="json")
     changed = client.patch(
         url, {"result": "NOT_MET", "reason": "Second look."}, format="json"
@@ -412,11 +421,17 @@ def test_the_api_takes_a_reason_and_serves_the_history() -> None:
     [row] = [r for r in results(listed) if r["id"] == item.pk]
     assert row["result"] == "NOT_MET"
     assert [
-        (c["sequence"], c["from_result_display"], c["to_result_display"], c["reason"])
+        (
+            c["sequence"],
+            c["from_result_display"],
+            c["to_result_display"],
+            c["reason"],
+            c["quiet"],
+        )
         for c in row["changes"]
     ] == [
-        (1, "Not assessed", "Met", ""),
-        (2, "Met", "Not met", "Second look."),
+        (1, "Not assessed", "Met", "", False),
+        (2, "Met", "Not met", "Second look.", False),
     ]
     assert all(c["changed_by_name"] and c["changed_at"] for c in row["changes"])
     assert "reason" not in row
@@ -437,3 +452,149 @@ def test_the_api_refuses_an_over_long_reason_in_plain_words() -> None:
         response.json()["error"]["message"]
         == "A reason can be at most 2000 characters."
     )
+
+
+# --- fixing your own mark while marking (a quiet change) -----------------------
+
+
+def last_mark_event(item: CandidateAssessmentItem) -> AuditEvent:
+    return AuditEvent.objects.filter(
+        action=AuditAction.ITEM_RESULT_RECORDED,
+        entity_id=str(item.pk),
+    ).latest("pk")
+
+
+def wksa(item: CandidateAssessmentItem) -> str:
+    return item.assessment.candidate.student.wksa_id
+
+
+def test_correcting_your_own_mark_needs_no_reason() -> None:
+    item = open_item()
+    who = user("own-corrector@example.com")
+    mark(item, MET, who)
+
+    corrected = mark(item, NOT_MET, who)
+
+    assert corrected.result == NOT_MET
+    first, second = corrected.changes.all()
+    assert (first.quiet, second.quiet, second.reason) == (False, True, "")
+    event = last_mark_event(item)
+    assert event.summary.startswith(
+        f"{item.item_name} corrected from Met to Not met for "
+    )
+    assert wksa(item) in event.summary
+    assert event.metadata["quiet"] is True
+
+
+def test_clearing_and_remarking_your_own_mark_needs_no_reason() -> None:
+    item = open_item()
+    who = user("own-clearer@example.com")
+    mark(item, MET, who)
+
+    mark(item, NOT_ASSESSED, who)
+    again = mark(item, MET, who)
+
+    assert [c.quiet for c in again.changes.all()] == [False, True, True]
+    assert again.assessor == who
+
+
+def test_an_item_cleared_quietly_is_anyones_to_mark() -> None:
+    # A marked the wrong item and cleared it: nothing B has to explain.
+    item = open_item()
+    mistaken = user("wrong-item@example.com")
+    mark(item, MET, mistaken)
+    mark(item, NOT_ASSESSED, mistaken)
+    other = user("right-item@example.com")
+
+    marked = mark(item, NOT_MET, other)
+
+    third = marked.changes.get(sequence=3)
+    assert (third.quiet, third.changed_by) == (True, other)
+    assert last_mark_event(item).summary.startswith(
+        f"{item.item_name} recorded as Not met for "
+    )
+
+
+def test_after_a_reasoned_change_every_change_needs_a_reason() -> None:
+    item = open_item()
+    a = user("after-reasoned-a@example.com")
+    b = user("after-reasoned-b@example.com")
+    mark(item, MET, a)
+    mark(item, NOT_MET, b, "Missed a kick")
+
+    for who in (b, a):
+        with pytest.raises(ValidationError) as exc_info:
+            mark(item, MET, who)
+        assert "reason" in exc_info.value.message_dict
+    assert item.changes.count() == 2
+
+
+def test_a_stale_screen_cannot_quietly_undo_a_reasoned_change() -> None:
+    item = open_item()
+    url = f"/api/gradings/assessment-items/{item.pk}/"
+    a = auth_client("stale-a@example.com")
+    assert a.patch(url, {"result": "MET"}, format="json").status_code == 200
+    assert served(a, item)["reason_required"] is False
+    b = auth_client("stale-b@example.com")
+    changed = b.patch(
+        url, {"result": "NOT_MET", "reason": "Missed a kick"}, format="json"
+    )
+    assert changed.status_code == 200
+
+    # A's screen still shows their own Met, free to change.
+    undone = a.patch(url, {"result": "MET"}, format="json")
+
+    assert undone.status_code == 400
+    assert "reason" in undone.json()["error"]["fields"]
+    item.refresh_from_db()
+    assert item.result == NOT_MET
+
+
+def test_completion_closes_the_quiet_window() -> None:
+    item = open_item()
+    who = user("completer@example.com")
+    complete_assessment(item.assessment, assessor=who)
+    item.refresh_from_db()
+    assert item.assessor == who
+
+    with pytest.raises(ValidationError) as exc_info:
+        mark(item, NOT_MET, who)
+
+    assert "reason" in exc_info.value.message_dict
+
+
+def test_the_lock_closes_the_quiet_window() -> None:
+    # Still in progress, so only the lock stands between the Master and a
+    # quiet fix of their own mark.
+    item = open_item()
+    decider = master("quiet-lock-master@example.com")
+    mark(item, MET, decider)
+    GradingSession.objects.filter(pk=item.assessment.candidate.session_id).update(
+        status=GradingSession.Status.LOCKED
+    )
+
+    with pytest.raises(ValidationError) as exc_info:
+        mark(item, NOT_MET, decider)
+
+    assert "reason" in exc_info.value.message_dict
+
+
+def test_a_reason_sent_with_a_quiet_change_is_not_kept() -> None:
+    item = open_item()
+    who = user("oops-reason@example.com")
+    mark(item, MET, who)
+
+    corrected = mark(item, NOT_MET, who, "oops")
+
+    second = corrected.changes.get(sequence=2)
+    assert (second.quiet, second.reason) == (True, "")
+
+
+def test_quiet_changes_are_served_as_quiet() -> None:
+    item = open_item()
+    client = auth_client("served-quiet@example.com")
+    url = f"/api/gradings/assessment-items/{item.pk}/"
+    client.patch(url, {"result": "MET"}, format="json")
+    client.patch(url, {"result": "NOT_MET"}, format="json")
+
+    assert [c["quiet"] for c in served(client, item)["changes"]] == [False, True]

@@ -18,9 +18,9 @@
  */
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState } from "./EmptyState";
-import { keys } from "./queryKeys";
+import { keys, refresh } from "./queryKeys";
 import { PageHeader } from "./PageHeader";
 import { Alert } from "./Alert";
 import { RecordPage } from "./RecordPage";
@@ -35,6 +35,8 @@ import "./CohortAdjudication.css";
 import { CohortDecisionQueue } from "./CohortDecisionQueue";
 import { CohortFocusPane } from "./CohortFocusPane";
 import { CohortRecordBar } from "./CohortRecordBar";
+import { OutcomeProposalDialog } from "./OutcomeProposalDialog";
+import type { BoardRow } from "./adjudicationBoard";
 import { useSealedEvidenceLoaded } from "./queries";
 import { useStagedDecisions } from "./useStagedDecisions";
 import { agreeing } from "./plural";
@@ -43,6 +45,7 @@ export function CohortAdjudicationScreen() {
   const id = useIdParam();
   // The queries wait for a real id; 0 is never sent.
   const sessionId = id ?? 0;
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
 
@@ -51,6 +54,8 @@ export function CohortAdjudicationScreen() {
     return Number.isNaN(requested) || requested <= 0 ? null : requested;
   });
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+  // The row whose proposal dialog is open: the Master, or any instructor, joining its register.
+  const [proposing, setProposing] = useState<BoardRow | null>(null);
 
   const enabled = id !== null;
 
@@ -196,9 +201,25 @@ export function CohortAdjudicationScreen() {
             headingRef={detailHeadingRef}
             onUpdate={decisions.updateStaged}
             onRecord={decisions.record}
+            onPropose={() => setProposing(focusRow)}
           />
         )}
       </div>
+
+      {proposing && (
+        <OutcomeProposalDialog
+          key={proposing.candidate.id}
+          candidate={proposing.candidate}
+          assessment={proposing.assessment}
+          existingOutcome={proposing.outcome}
+          canPropose={proposing.candidate.can_propose}
+          onClose={() => setProposing(null)}
+          onSuccess={() => {
+            refresh.sessionWork(queryClient, sessionId);
+            setProposing(null);
+          }}
+        />
+      )}
 
       {canDecide && (
         <CohortRecordBar

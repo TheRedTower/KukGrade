@@ -23,9 +23,9 @@ Want something here, or something that is missing? Open an
       on through each candidate to 22 with every count the same. Still
       to do: the same on a real deployment, behind a proxy with its request-size cap.
 - [ ] **Project page live**: the page is in `site/`, checked by CI, and live at kukgrade.co.uk
-      on Cloudflare (`site/wrangler.jsonc`), built from `dev` until the first release reaches
-      `prod`. Still to do: build it from `prod` with each release, retake its screenshots on
-      release, and add link, accessibility and HTML checks.
+      on Cloudflare (`site/wrangler.jsonc`), built from `dev` until its production branch is
+      set to `prod` in Cloudflare. Still to do: build it from `prod` with each release, retake
+      its screenshots on release, and add link, accessibility and HTML checks.
 - [ ] **Release assurance**: a repeatable pre-release checklist covering the install paths.
 - [ ] **Phone and tablet layouts**: every screen now fits at every width in the automated check
       (`frontend/src/layout.css`, Playwright width check).
@@ -69,7 +69,8 @@ Want something here, or something that is missing? Open an
 - [ ] **Instructor groups** (a fallback, not the next step): assign each candidate to an
       instructor's group so each marks their own at the mat. It is introduced later, and only
       if the current marking procedure (any instructor may mark any item, every change after
-      the first with a reason, comments from everyone) proves not to be enough on grading day.
+      the first with a reason except fixing your own slip while marking, comments from
+      everyone) proves not to be enough on grading day.
       The design (who assigns, what a group sees) would be decided with the owner then.
 - [ ] **Search refinements** (deferred, to be done alongside instructor groups, if at all). The
       search every list uses ([features.md](features.md#search)) already matches every word in any

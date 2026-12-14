@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from psycopg import errors as pg_errors
+
+if TYPE_CHECKING:
+    from gradings.models import CandidateOutcome
 
 
 def each_independently[T, R](
@@ -67,3 +71,11 @@ def unique_violation_on(exc: IntegrityError, model: type[models.Model]) -> bool:
         isinstance(cause, pg_errors.UniqueViolation)
         and cause.diag.table_name == model._meta.db_table
     )
+
+
+def register_entries(outcome: CandidateOutcome) -> list[dict[str, str]]:
+    """The register as an audit event keeps it: who and what, senior first."""
+    return [
+        {"proposed_by": str(entry.proposed_by_id), "outcome": entry.proposed_outcome}
+        for entry in outcome.proposals.in_register_order()
+    ]

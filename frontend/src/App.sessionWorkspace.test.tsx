@@ -206,11 +206,19 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
       candidate: 102,
       status: "PROPOSED" as const,
       status_display: "Proposed",
-      proposed_outcome: "PASS" as const,
-      proposed_outcome_display: "Pass",
-      proposed_by_name: "Alex Admin",
-      proposed_at: "2026-09-15T10:05:00Z",
-      proposal_notes: "Strong stances throughout.",
+      proposals: [
+        {
+          id: 210,
+          proposed_outcome: "PASS" as const,
+          proposed_outcome_display: "Pass",
+          proposed_by_name: "SBN Alex Example",
+          proposed_at: "2026-09-15T10:05:00Z",
+          proposal_notes: "Strong stances throughout.",
+          is_mine: false,
+        },
+      ],
+      proposals_disagree: false,
+      my_proposal: null,
       final_outcome: null,
       final_outcome_display: null,
       decided_by_name: "",
@@ -272,6 +280,9 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
         outcome,
         promotion: null,
         next_action: nextAction,
+        // As outcome_services.can_propose rules it, for an instructor.
+        can_propose:
+          sessionStatus === "LOCKED" && assessment?.status === "COMPLETED" && outcome?.status !== "FINALISED",
         is_withdrawn: candidate.status === "WITHDRAWN",
         can_be_finalised: canBeFinalised,
         can_be_withdrawn_after_lock: canWithdraw,
@@ -1579,8 +1590,12 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
           id: 401,
           status: "PROPOSED",
           status_display: "Proposed",
-          proposed_outcome: body.proposed_outcome,
-          proposal_notes: body.proposal_notes || "",
+          my_proposal: {
+            ...testOutcomes[0].proposals[0],
+            proposed_outcome: body.proposed_outcome,
+            proposal_notes: body.proposal_notes || "",
+            is_mine: true,
+          },
         });
       }
       if (url.includes("/api/students/")) {
@@ -1781,7 +1796,7 @@ describe("Grading Session Workspace Screen (/gradings/:id)", () => {
             error: { code: "validation_error", message: "Try again shortly." },
           });
         }
-        return jsonResponse(200, { ...testOutcomes[0], id: 401, proposed_outcome: "PASS" });
+        return jsonResponse(200, { ...testOutcomes[0], id: 401 });
       }
       if (url.includes("/api/gradings/candidates/"))
         return jsonResponse(200, {

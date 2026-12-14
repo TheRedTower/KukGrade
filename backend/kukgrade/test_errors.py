@@ -94,8 +94,8 @@ def test_single_validation_message_is_surfaced_as_the_message() -> None:
     error = envelope(response)
     assert response.status_code == 400
     assert error["code"] == "validation_error"
-    assert error["fields"] == {"title": ["This field may not be blank."]}
-    assert error["message"] == "This field may not be blank."
+    assert error["fields"] == {"title": ["Session title is required."]}
+    assert error["message"] == "Session title is required."
 
 
 def test_multiple_validation_messages_keep_a_generic_summary() -> None:

@@ -8,7 +8,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import mixins, status
 from rest_framework.decorators import action
 from rest_framework.request import Request
@@ -27,6 +27,7 @@ from gradings.assessment_services import (
     bulk_generate_candidate_assessments,
     bulk_start_candidate_assessments,
     delete_candidate_assessment,
+    edit_item_comment,
     generate_candidate_assessment,
     update_candidate_assessment,
     update_candidate_assessment_item,
@@ -71,9 +72,11 @@ from gradings.models import (
     LegacyGradingRecord,
     LegacyPerson,
     LegacyPersonState,
+    OutcomeProposal,
     candidate_order,
 )
 from gradings.outcome_services import (
+    PROPOSE_PERMISSIONS,
     bulk_promote_candidates,
     discard_staged_decision,
     finalise_candidate_outcome,
@@ -89,6 +92,7 @@ from gradings.read_models import (
     with_overall_counts,
 )
 from gradings.serializers import (
+    AssessmentItemCommentEditRequestSerializer,
     AssessmentItemCommentRequestSerializer,
     AssessmentItemCommentSerializer,
     BulkAssessmentGenerationResultSerializer,
@@ -198,6 +202,20 @@ def _apply_progress(queryset: QuerySet[Any], value: str) -> QuerySet[Any]:
     if value not in CandidateProgress.values:
         return queryset.none()
     return cast(GradingCandidateQuerySet, queryset).at_progress(value)
+
+
+def _register(path: str) -> Prefetch:
+    """An outcome's proposals, in register order (the model's), with who made
+    each, read once for a page of outcomes."""
+    return Prefetch(
+        path, queryset=OutcomeProposal.objects.select_related("proposed_by")
+    )
+
+
+def _with_register(outcome: CandidateOutcome) -> CandidateOutcome:
+    """One outcome for an answer, its register read with it."""
+    prefetch_related_objects([outcome], _register("proposals"))
+    return outcome
 
 
 # What reading a grading's records takes: whoever can may also download them
@@ -450,10 +468,7 @@ class GradingCandidateViewSet(
         # These create other models, so they are named for what they make
         # rather than for the candidate they hang off.
         "generate_assessment": ("gradings.add_candidateassessment",),
-        "propose_outcome": (
-            "gradings.add_candidateoutcome",
-            "gradings.change_candidateoutcome",
-        ),
+        "propose_outcome": PROPOSE_PERMISSIONS,
         "bulk_register": ("gradings.add_gradingcandidate",),
         "bulk_generate_assessments": ("gradings.add_candidateassessment",),
         "bulk_update_status": ("gradings.change_gradingcandidate",),
@@ -508,11 +523,10 @@ class GradingCandidateViewSet(
             "testing_for_rank",
             "session",
             "outcome__assessment",
-            "outcome__proposed_by",
             "outcome__decided_by",
             "promotion__student",
             "promotion__to_rank",
-        )
+        ).prefetch_related(_register("outcome__proposals"))
         if self.action in {"list", "retrieve"}:
             candidates = candidates.prefetch_related(
                 Prefetch(
@@ -694,7 +708,9 @@ class GradingCandidateViewSet(
             actor=cast(User, request.user),
         )
         return Response(
-            CandidateOutcomeSerializer(outcome, context={"request": request}).data,
+            CandidateOutcomeSerializer(
+                _with_register(outcome), context={"request": request}
+            ).data,
         )
 
 
@@ -797,6 +813,7 @@ class CandidateAssessmentItemViewSet(
         "list": ("gradings.view_candidateassessmentitem",),
         "partial_update": ("gradings.change_candidateassessmentitem",),
         "comments": ("gradings.change_candidateassessmentitem",),
+        "comment": ("gradings.change_candidateassessmentitem",),
     }
 
     query_filters = (by_id("assessment", "assessment_id"),)
@@ -830,15 +847,15 @@ class CandidateAssessmentItemViewSet(
         return super().partial_update(request, *args, **kwargs)
 
     def get_queryset(self) -> QuerySet[CandidateAssessmentItem]:
+        # The assessment and its session decide whether a change needs a
+        # reason and whether a mark can be cleared (reason_required, can_clear).
+        items = CandidateAssessmentItem.objects.select_related(
+            "assessor",
+            "assessment__candidate__session",
+        ).order_by("assessment_id", "position")
+        # Only the list serves the item as found; a write serves what it saved.
         return (
-            # The assessment and its session decide whether a change needs a
-            # reason and whether a mark can be cleared (reason_required, can_clear).
-            CandidateAssessmentItem.objects.select_related(
-                "assessor",
-                "assessment__candidate__session",
-            )
-            .prefetch_related(*item_remarks())
-            .order_by("assessment_id", "position")
+            items.prefetch_related(*item_remarks()) if self.action == "list" else items
         )
 
     @extend_schema(
@@ -861,8 +878,43 @@ class CandidateAssessmentItemViewSet(
             cast(User, request.user),
         )
         return Response(
-            AssessmentItemCommentSerializer(comment).data,
+            AssessmentItemCommentSerializer(
+                comment, context=self.get_serializer_context()
+            ).data,
             status=status.HTTP_201_CREATED,
+        )
+
+    @extend_schema(
+        parameters=[OpenApiParameter("comment_id", int, OpenApiParameter.PATH)],
+        request=AssessmentItemCommentEditRequestSerializer,
+        responses=AssessmentItemCommentSerializer,
+    )
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path=r"comments/(?P<comment_id>\d+)",
+    )
+    def comment(
+        self,
+        request: Request,
+        *args: object,
+        comment_id: str,
+        **kwargs: object,
+    ) -> Response:
+        """Reword your own comment, while the candidate is being marked."""
+        item = self.get_object()
+        found = get_object_or_404(item.comments.all(), pk=comment_id)
+        serializer = AssessmentItemCommentEditRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        edited = edit_item_comment(
+            found,
+            str(serializer.validated_data["body"]),
+            cast(User, request.user),
+        )
+        return Response(
+            AssessmentItemCommentSerializer(
+                edited, context=self.get_serializer_context()
+            ).data,
         )
 
 
@@ -899,9 +951,8 @@ class CandidateOutcomeViewSet(KukGradeViewSet[CandidateOutcome]):
     }
 
     def get_queryset(self) -> QuerySet[CandidateOutcome]:
-        return CandidateOutcome.objects.select_related(
-            "proposed_by",
-            "decided_by",
+        return CandidateOutcome.objects.select_related("decided_by").prefetch_related(
+            _register("proposals")
         )
 
     @extend_schema(
@@ -1016,7 +1067,7 @@ class CandidateOutcomeViewSet(KukGradeViewSet[CandidateOutcome]):
             actor=self.actor,
         )
         response_serializer = CandidateOutcomeSerializer(
-            updated,
+            _with_register(updated),
             context={"request": request},
         )
         return Response(response_serializer.data)

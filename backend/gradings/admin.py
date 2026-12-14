@@ -12,6 +12,8 @@ note on the linking page).
 from __future__ import annotations
 
 from django.contrib import admin
+from django.db.models import QuerySet
+from django.http import HttpRequest
 
 from gradings.models import (
     CandidateAssessment,
@@ -19,6 +21,7 @@ from gradings.models import (
     CandidateOutcome,
     GradingCandidate,
     GradingSession,
+    OutcomeProposal,
     Promotion,
     candidate_order,
 )
@@ -142,6 +145,31 @@ class GradingCandidateAdmin(ViewOnlyAdmin):
     list_select_related = ("session", "student", "from_rank", "testing_for_rank")
 
 
+class OutcomeProposalInline(admin.TabularInline):
+    """Read-only: each instructor's proposal, written only by the services."""
+
+    model = OutcomeProposal
+    extra = 0
+    can_delete = False
+    fields = (
+        "proposed_by",
+        "proposed_by_title",
+        "proposed_outcome",
+        "proposal_notes",
+        "created_at",
+        "proposed_at",
+    )
+    readonly_fields = fields
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[OutcomeProposal]:
+        return OutcomeProposal.objects.in_register_order()
+
+    def has_add_permission(
+        self, request: HttpRequest, obj: CandidateOutcome | None = None
+    ) -> bool:
+        return False
+
+
 @admin.register(CandidateOutcome)
 class CandidateOutcomeAdmin(ViewOnlyAdmin):
     list_display = (
@@ -150,15 +178,12 @@ class CandidateOutcomeAdmin(ViewOnlyAdmin):
         "session",
         "testing_rank",
         "status",
-        "proposed_outcome",
-        "proposed_by",
         "final_outcome",
         "decided_by",
         "decided_at",
     )
     list_filter = (
         "status",
-        "proposed_outcome",
         "final_outcome",
         "candidate__session",
         "candidate__testing_for_rank",
@@ -179,9 +204,9 @@ class CandidateOutcomeAdmin(ViewOnlyAdmin):
         "candidate__student",
         "candidate__testing_for_rank",
         "assessment",
-        "proposed_by",
         "decided_by",
     )
+    inlines = (OutcomeProposalInline,)
 
     @admin.display(ordering="candidate__student__last_name")
     def student(self, obj: CandidateOutcome) -> object:

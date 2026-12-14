@@ -46,7 +46,11 @@ from gradings.models import (
     GradingSession,
     StagedDecision,
 )
-from gradings.service_support import each_independently, unique_violation_on
+from gradings.service_support import (
+    each_independently,
+    register_entries,
+    unique_violation_on,
+)
 from kukgrade import kept
 from ranks.models import Rank
 from students.models import Student
@@ -579,7 +583,7 @@ def withdraw_locked_candidate(
         )
 
     outcome = getattr(locked_candidate, "outcome", None)
-    discarded_proposal: dict[str, object] | None = None
+    discarded_proposals: list[dict[str, str]] = []
     if outcome is not None:
         if outcome.status == CandidateOutcome.Status.FINALISED:
             raise ValidationError(
@@ -589,18 +593,12 @@ def withdraw_locked_candidate(
                     ],
                 },
             )
-        # A draft or proposed outcome was never a decision, and leaving one
-        # attached to a withdrawn candidate would misrepresent the record -
-        # but discarding it silently would erase that someone had proposed
-        # PASS or FAIL, so it is captured here before the delete, the same
-        # way delete_grading_session captures its cascaded candidates.
-        discarded_proposal = {
-            "status": outcome.status,
-            "proposed_outcome": outcome.proposed_outcome,
-            "proposed_by": (
-                str(outcome.proposed_by_id) if outcome.proposed_by_id else None
-            ),
-        }
+        # A proposed outcome was never a decision, and leaving one attached
+        # to a withdrawn candidate would misrepresent the record - but
+        # discarding it silently would erase that instructors had proposed
+        # PASS or FAIL, so the register is captured here before the delete,
+        # the same way delete_grading_session captures its cascaded candidates.
+        discarded_proposals = register_entries(outcome)
         outcome.delete()
 
     locked_candidate.status = GradingCandidate.Status.WITHDRAWN
@@ -621,7 +619,7 @@ def withdraw_locked_candidate(
         metadata={
             "reason": reason,
             "note_given": bool(locked_candidate.withdrawal_note),
-            "discarded_proposal": discarded_proposal,
+            "discarded_proposals": discarded_proposals,
             **grading_context(locked_candidate),
         },
     )
@@ -1118,6 +1116,11 @@ def delete_grading_session(session: GradingSession, actor: User | None = None) -
     # delete(), so it is stripped first, as delete_candidate_assessment does.
     locked = lock_session(session.pk)
     validate_session_can_be_deleted(locked, actor=actor)
+    # Each candidate's proposals, captured before they go with the session.
+    discarded = {
+        outcome.candidate_id: register_entries(outcome)
+        for outcome in CandidateOutcome.objects.filter(candidate__session=locked)
+    }
     kept.bypass_delete(
         CandidateOutcome.objects.filter(candidate__session=locked),
         reason="A deleted session's proposals go with it; it holds no decision.",
@@ -1149,7 +1152,11 @@ def delete_grading_session(session: GradingSession, actor: User | None = None) -
             "status": locked.status,
             "title": locked.title,
             "cascaded_candidates": [
-                {"id": candidate_id, "student_wksa_id": wksa_id}
+                {
+                    "id": candidate_id,
+                    "student_wksa_id": wksa_id,
+                    "discarded_proposals": discarded.get(candidate_id, []),
+                }
                 for candidate_id, wksa_id in cascaded
             ],
         },

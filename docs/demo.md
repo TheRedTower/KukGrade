@@ -15,8 +15,10 @@ The sign-in page offers three shared accounts, each one click away:
 | **Administrator** | Students, staff accounts, the syllabus and the audit log. Cannot grade, and cannot grant themselves the Master's authority. |
 
 None is a superuser, so the real permission boundaries are on show. The club is
-made up (about fifty students, a school prefix of `123-4`) and is built through the same
-services the application uses, so the audit log and the promotion ledger are genuine. It holds:
+made up (about fifty students, a school prefix of `123-4`) and is built almost entirely
+through the same services the application uses, so the promotion ledger is genuine; to
+build quickly, most marks are written in one step, so the audit log names only a few of
+them. It holds:
 
 - two **completed** gradings, with promotions, a Fail, a Conditional and a Pass the Master
   gave against the instructor's recommendation;
@@ -27,10 +29,15 @@ services the application uses, so the audit log and the promotion ledger are gen
 - a student who has **left**: inactive for five years, their details kept, ready to reinstate;
 - a **locked** grading whose instructors' recommended verdicts are waiting for the Master,
   including a Pass for a DBN: when the Master confirms it, it becomes a stripe, not a promotion.
+  The Master also proposed Conditional for that DBN, so the board shows both proposals, most
+  senior first, flagged "Instructors disagree".
   One mark was changed with a reason before the lock, the Master corrected another after it
   (flagged "after the lock" on the board and the record);
 - an **open** grading today, some assessments finished, some part way (with comments), some
-  not started, and one candidate withdrawn;
+  not started, and one candidate withdrawn. Signed in as the Instructor, you can fix a slip in
+  the Instructor's own marks on an assessment still part way without giving a reason, or
+  reword one of the Instructor's comments on it; as the Master, changing one of those marks asks
+  why, and only a comment's author can reword it;
 - a **cancelled** grading the administrator has archived (under "Archived gradings", ready to
   restore);
 - a **planned** grading with a few candidates registered, and many students not yet in any

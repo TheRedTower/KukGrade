@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: KukGrade API
-  version: 0.4.4
+  version: 0.5.1
   description: Grading management API for Kuk Sool Won instructors and administrators.
 paths:
   /api/about/:
@@ -117,6 +117,7 @@ paths:
           - IMPORT_BATCH_COMMITTED
           - IMPORT_BATCH_EXPIRED
           - ITEM_COMMENT_ADDED
+          - ITEM_COMMENT_EDITED
           - ITEM_RESULT_RECORDED
           - LEGACY_GRADING_LINKED
           - LEGACY_GRADING_RANK_RESOLVED
@@ -1167,6 +1168,45 @@ paths:
       - cookieAuth: []
       responses:
         '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssessmentItemComment'
+          description: ''
+  /api/gradings/assessment-items/{id}/comments/{comment_id}/:
+    patch:
+      operationId: gradings_assessment_items_comments_partial_update
+      description: Reword your own comment, while the candidate is being marked.
+      parameters:
+      - in: path
+        name: comment_id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this candidate assessment
+          item.
+        required: true
+      tags:
+      - gradings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAssessmentItemCommentEditRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAssessmentItemCommentEditRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAssessmentItemCommentEditRequestRequest'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
           content:
             application/json:
               schema:
@@ -3622,6 +3662,7 @@ components:
       - ASSESSMENT_DELETED
       - ITEM_RESULT_RECORDED
       - ITEM_COMMENT_ADDED
+      - ITEM_COMMENT_EDITED
       - OUTCOME_CREATED
       - OUTCOME_PROPOSED
       - OUTCOME_FINALISED
@@ -3670,6 +3711,7 @@ components:
         * `ASSESSMENT_DELETED` - Assessment deleted
         * `ITEM_RESULT_RECORDED` - Assessment item result recorded
         * `ITEM_COMMENT_ADDED` - Assessment item comment added
+        * `ITEM_COMMENT_EDITED` - Assessment item comment edited
         * `OUTCOME_CREATED` - Outcome record opened
         * `OUTCOME_PROPOSED` - Outcome proposed
         * `OUTCOME_FINALISED` - Outcome finalised
@@ -3801,15 +3843,28 @@ components:
           type: string
           format: date-time
           readOnly: true
+        edited_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          description: When its author last reworded it; empty if never.
         after_lock:
           type: boolean
           readOnly: true
           description: Written after the session was locked.
+        can_edit:
+          type: boolean
+          readOnly: true
+          description: 'Whether the viewer may reword this comment now: it is theirs,
+            and the candidate is being marked.'
       required:
       - after_lock
       - author_name
       - body
+      - can_edit
       - created_at
+      - edited_at
       - id
     AssessmentItemCommentRequestRequest:
       type: object
@@ -3849,11 +3904,17 @@ components:
           type: boolean
           readOnly: true
           description: Made after the session was locked.
+        quiet:
+          type: boolean
+          readOnly: true
+          description: Made while marking, by the person whose mark it was, so needed
+            no reason and is not shown in the history.
       required:
       - after_lock
       - changed_at
       - changed_by_name
       - from_result_display
+      - quiet
       - reason
       - sequence
       - to_result_display
@@ -4439,8 +4500,10 @@ components:
         reason_required:
           type: boolean
           readOnly: true
-          description: 'Whether the next change to this mark must say why: every change
-            after the first does, and after the lock every one does.'
+          description: 'Whether the viewer''s next change to this mark must say why:
+            every change after the first does, and after the lock every one does,
+            except the viewer fixing their own mark while the candidate is being marked,
+            on an item no change has yet needed a reason for.'
         can_clear:
           type: boolean
           readOnly: true
@@ -4540,8 +4603,10 @@ components:
         reason_required:
           type: boolean
           readOnly: true
-          description: 'Whether the next change to this mark must say why: every change
-            after the first does, and after the lock every one does.'
+          description: 'Whether the viewer''s next change to this mark must say why:
+            every change after the first does, and after the lock every one does,
+            except the viewer fixing their own mark while the candidate is being marked,
+            on an item no change has yet needed a reason for.'
         can_clear:
           type: boolean
           readOnly: true
@@ -4638,29 +4703,23 @@ components:
         status_display:
           type: string
           readOnly: true
-        proposed_outcome:
+        proposals:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutcomeProposal'
           readOnly: true
+          description: Every instructor's proposal, most senior rank first; within
+            a rank, the first proposed first.
+        proposals_disagree:
+          type: boolean
+          readOnly: true
+          description: Whether the proposals name more than one outcome.
+        my_proposal:
+          allOf:
+          - $ref: '#/components/schemas/OutcomeProposal'
           nullable: true
-          oneOf:
-          - $ref: '#/components/schemas/CandidateOutcomeOutcomeEnum'
-          - $ref: '#/components/schemas/NullEnum'
-        proposed_outcome_display:
-          type: string
           readOnly: true
-          nullable: true
-        proposed_by_name:
-          type: string
-          readOnly: true
-          description: 'Who proposed by is, as the record names them: their rank then
-            and their name.'
-        proposed_at:
-          type: string
-          format: date-time
-          readOnly: true
-          nullable: true
-        proposal_notes:
-          type: string
-          readOnly: true
+          description: The viewer's own proposal, or null if they have made none.
         final_outcome:
           readOnly: true
           nullable: true
@@ -4697,11 +4756,9 @@ components:
       - final_outcome
       - final_outcome_display
       - id
-      - proposal_notes
-      - proposed_at
-      - proposed_by_name
-      - proposed_outcome
-      - proposed_outcome_display
+      - my_proposal
+      - proposals
+      - proposals_disagree
       - status
       - status_display
     CandidateOutcomeFinaliseRequest:
@@ -5300,6 +5357,12 @@ components:
           allOf:
           - $ref: '#/components/schemas/NextActionEnum'
           readOnly: true
+        can_propose:
+          type: boolean
+          readOnly: true
+          description: 'Whether the viewer may propose an outcome for this candidate
+            now, or revise their own: they are an instructor, the session is locked
+            and the decision not yet recorded.'
         is_withdrawn:
           type: boolean
           readOnly: true
@@ -5353,6 +5416,7 @@ components:
       - can_download_record
       - can_prepare_assessment
       - can_print_grading_sheet
+      - can_propose
       - from_rank
       - from_rank_name
       - id
@@ -7453,7 +7517,7 @@ components:
         * `CONTINUE_ASSESSMENT` - Continue assessment
         * `VIEW_ASSESSMENT` - View the assessment record
         * `PROPOSE_OUTCOME` - Propose an outcome
-        * `REVIEW_PROPOSAL` - Review the proposal
+        * `REVIEW_PROPOSAL` - Review the proposals
         * `REVIEW_DECISION` - Review the decision
         * `VIEW_DECISION` - View the final decision
         * `PROMOTION_LEDGER` - Promotion ledger
@@ -7510,6 +7574,43 @@ components:
       required:
       - label
       - value
+    OutcomeProposal:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        proposed_outcome:
+          allOf:
+          - $ref: '#/components/schemas/CandidateOutcomeOutcomeEnum'
+          readOnly: true
+        proposed_outcome_display:
+          type: string
+          readOnly: true
+        proposed_by_name:
+          type: string
+          readOnly: true
+          description: 'Who proposed by is, as the record names them: their rank then
+            and their name.'
+        proposed_at:
+          type: string
+          format: date-time
+          readOnly: true
+        proposal_notes:
+          type: string
+          readOnly: true
+        is_mine:
+          type: boolean
+          readOnly: true
+          description: Whether this is the viewer's own proposal.
+      required:
+      - id
+      - is_mine
+      - proposal_notes
+      - proposed_at
+      - proposed_by_name
+      - proposed_outcome
+      - proposed_outcome_display
     PaginatedAgeBandList:
       type: object
       required:
@@ -7913,6 +8014,13 @@ components:
       - checked_on_save
       - max_length
       - min_length
+    PatchedAssessmentItemCommentEditRequestRequest:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
     PatchedCandidateAssessmentItemRequest:
       type: object
       properties:
@@ -7922,7 +8030,9 @@ components:
           type: string
           writeOnly: true
           description: Why the mark is changing. Not needed for the first mark on
-            an item; needed for every later change, including clearing it.
+            an item, nor for a person fixing their own mark while the candidate is
+            being marked (see reason_required); needed for every other change, including
+            clearing it.
           maxLength: 2000
     PatchedCandidateAssessmentRequest:
       type: object

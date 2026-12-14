@@ -37,14 +37,21 @@ class KeptModel(models.Model):
     refusal_field: ClassVar[str]
     change_refused: ClassVar[str]
     delete_refused: ClassVar[str]
-    # A saved row is never saved again: comments, mark changes, audit events.
+    # A saved row is never saved again: comments, mark changes, audit events;
+    # except a save of only the fields `editable_once_saved` names.
     final_once_saved: ClassVar[bool] = False
+    editable_once_saved: ClassVar[frozenset[str]] = frozenset()
 
     class Meta:
         abstract = True
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        if self.final_once_saved and not self._state.adding:
+        update_fields = kwargs.get("update_fields")
+        if (
+            self.final_once_saved
+            and not self._state.adding
+            and not (update_fields and set(update_fields) <= self.editable_once_saved)
+        ):
             raise self.refusal(self.change_refused)
         self.check_before_save()
         super().save(*args, **kwargs)
@@ -95,6 +102,9 @@ NO_DELETE = "kept_no_delete"
 # A new row under a kept one (a mark added to a decided grading).
 NO_INSERT = "kept_no_insert"
 GOES_WITH_PARENT = "kept_goes_with_parent"
+# A change allowed only while the candidate is being marked (a quiet mark
+# change, a comment edited by its author).
+WINDOW = "kept_window"
 
 
 class _AllOf(pgtrigger.Condition):
@@ -194,7 +204,7 @@ def bypassing(*models_: type[models.Model], reason: str) -> Iterator[None]:
     uris = [
         f"{model._meta.app_label}.{model.__name__}:{name}"
         for model in models_
-        for name in (NO_UPDATE, NO_DELETE, NO_INSERT)
+        for name in (NO_UPDATE, NO_DELETE, NO_INSERT, WINDOW)
         if any(t.name == name for t in getattr(model._meta, "triggers", ()))
     ]
     logger.info(

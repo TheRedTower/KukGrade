@@ -4,8 +4,8 @@ import { Button } from "./Button";
 import { mediaMatches } from "./useMediaQuery";
 
 /**
- * A box to write something that is kept as written: a comment on an item, or
- * the reason a mark is changing.
+ * A box to write something that is kept as written: a comment on an item (new,
+ * or its author rewording it from `initial`), or the reason a mark is changing.
  *
  * It is saved on purpose, never by leaving the box. On a computer that means
  * Enter (Shift+Enter starts a new line). On a phone or tablet the Enter key is
@@ -22,6 +22,7 @@ export function ItemDraftBox({
   inputTestId,
   saveTestId,
   cancelTestId,
+  initial = "",
   onSubmit,
   onClose,
 }: {
@@ -31,11 +32,13 @@ export function ItemDraftBox({
   inputTestId: string;
   saveTestId: string;
   cancelTestId?: string;
+  /** The text the box opens with. */
+  initial?: string;
   /** Saves the text; rejecting keeps the box open with the text in it. */
   onSubmit: (text: string) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {

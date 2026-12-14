@@ -495,13 +495,20 @@ def update_student(
         # change is reinstating them.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})
     before = _snapshot(locked)
+    if stripes_before == locked.stripes_before:
+        # Resent as it is (a form sends every field back): not asked for, so a
+        # rank corrected away from DBN below still takes the stripes with it.
+        stripes_before = None
     if date_of_birth is not None:
         _check_registrations_still_in_session(
             locked.pk,
             registered_in,
             "date_of_birth",
         )
-    if current_rank is not None and current_rank.pk != locked.current_rank_id:
+    rank_corrected = (
+        current_rank is not None and current_rank.pk != locked.current_rank_id
+    )
+    if rank_corrected:
         if actor is None or not actor.has_perm(CORRECT_RANK_PERMISSION):
             raise ValidationError(
                 {"current_rank": ["Only an administrator can correct a rank."]},
@@ -522,9 +529,6 @@ def update_student(
         locked.last_name = last_name
     if date_of_birth is not None:
         locked.date_of_birth = date_of_birth
-    rank_corrected = (
-        current_rank is not None and current_rank.pk != locked.current_rank_id
-    )
     if current_rank is not None:
         if rank_corrected:
             _check_black_belt_stays(locked.wksa_id, current_rank)
@@ -539,11 +543,12 @@ def update_student(
         and locked.current_rank.category != Rank.Category.BLACK_BELT_CANDIDATE
     ):
         # A rank corrected away from DBN takes the stripes with it: only a
-        # DBN holds them, and the field is offered only for a DBN. Once a DBN
-        # grading fixed them the rank is not corrected (rank_set_by_grading),
-        # and a resent rank is no correction: a promoted DBN keeps them.
+        # DBN holds them, and the field is offered only for a DBN; a new count
+        # is refused below as not a DBN's. Once a DBN grading fixed them the
+        # rank is not corrected (rank_set_by_grading), and a resent rank is
+        # no correction: a promoted DBN keeps them.
         locked.stripes_before = 0
-    if stripes_before is not None and stripes_before != locked.stripes_before:
+    if stripes_before is not None:
         _check_registrations_still_in_session(
             locked.pk, registered_in, "stripes_before"
         )

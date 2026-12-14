@@ -1025,6 +1025,21 @@ def test_the_session_says_who_may_edit_its_details() -> None:
     assert session.title == "Junior grading"
 
 
+@pytest.mark.parametrize("title", ["", "   "])
+def test_a_blank_title_is_refused_in_plain_words(title: str) -> None:
+    session = grading_session(status=GradingSession.Status.OPEN, title="Kept")
+    url = f"/api/gradings/sessions/{session.pk}/"
+
+    refused = auth_client("blank-title-api@example.com").patch(
+        url, {"title": title}, format="json"
+    )
+
+    assert refused.status_code == 400
+    assert refused.json()["error"]["fields"]["title"] == ["Session title is required."]
+    session.refresh_from_db()
+    assert session.title == "Kept"
+
+
 @pytest.mark.parametrize(
     "registered",
     [GradingCandidate.Status.REGISTERED, GradingCandidate.Status.WITHDRAWN],

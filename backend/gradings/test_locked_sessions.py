@@ -137,11 +137,9 @@ def test_locked_withdrawal_clears_an_undecided_outcome() -> None:
         action=AuditAction.CANDIDATE_WITHDRAWN,
         entity_id=str(withdrawn.pk),
     ).latest("occurred_at")
-    discarded = event.metadata["discarded_proposal"]
-    assert discarded["status"] == CandidateOutcome.Status.PROPOSED
-    assert discarded["proposed_outcome"] == CandidateOutcome.Outcome.PASS
-    assert "proposal_notes" not in discarded
-    assert discarded["proposed_by"] == str(proposer.pk)
+    assert event.metadata["discarded_proposals"] == [
+        {"proposed_by": str(proposer.pk), "outcome": CandidateOutcome.Outcome.PASS},
+    ]
 
 
 def test_locked_withdrawal_rejects_an_unknown_reason() -> None:

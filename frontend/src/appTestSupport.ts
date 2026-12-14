@@ -310,21 +310,36 @@ export function assessmentSummaryFor(items: CandidateAssessmentItem[]): Candidat
   return { overall, can_complete: overall.required_not_assessed === 0, categories };
 }
 
+interface ServedOptions {
+  locked?: boolean;
+  completed?: boolean;
+  /** As the viewer is served it: false when the mark is the viewer's own to fix. */
+  reasonRequired?: boolean;
+}
+
 // Mirrors an item's served rules (gradings.assessment_services
-// item_change_needs_reason and item_mark_can_be_cleared) for a fixture.
-export function itemServed<T extends CandidateAssessmentItem>(item: T, { locked = false, completed = false } = {}): T {
+// item_change_needs_reason and item_mark_can_be_cleared) for a fixture, as
+// someone else's mark unless `reasonRequired` says otherwise.
+export function itemServed<T extends CandidateAssessmentItem>(
+  item: T,
+  { locked = false, completed = false, reasonRequired }: ServedOptions = {},
+): T {
   const scored = item.result === "MET" || item.result === "NOT_MET";
   return {
     ...item,
-    reason_required: scored || item.changes.length > 0 || locked,
+    reason_required: reasonRequired ?? (scored || item.changes.length > 0 || locked),
     can_clear: scored && !(completed && item.required),
   };
 }
 
 // What a save answers: the item as marked, with its change now in the log,
-// so its next change says why.
-export function itemSaved<T extends CandidateAssessmentItem>(item: T, result: T["result"], options = {}): T {
-  return { ...itemServed({ ...item, result }, options), reason_required: true };
+// so its next change says why (unless the viewer may fix it quietly).
+export function itemSaved<T extends CandidateAssessmentItem>(
+  item: T,
+  result: T["result"],
+  options: ServedOptions = {},
+): T {
+  return { ...itemServed({ ...item, result }, options), reason_required: options.reasonRequired ?? true };
 }
 
 // Mirrors the session's served capabilities (gradings.serializers
@@ -352,8 +367,9 @@ export function sessionServed(status: GradingSessionStatus, { withOverride = fal
 }
 
 export const ABOUT = {
-  version: "0.4.4",
-  release: "0.4.4",
+  // A made-up server version, unlike the app's own, so a test can tell the two apart.
+  version: "9.9.9",
+  release: "9.9.9",
   commit: "5198f1b",
   built_at: "2026-10-21T09:30:00Z",
   time_zone: "Europe/London",

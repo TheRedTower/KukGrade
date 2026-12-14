@@ -45,7 +45,7 @@ const auditEvent: AuditEvent = {
   outcome_display: "Pass",
   details: [
     { label: "Final decision", value: "Pass" },
-    { label: "Overrode the proposal", value: "No" },
+    { label: "Overrode every proposal", value: "No" },
   ],
 };
 
@@ -162,7 +162,7 @@ describe("AuditScreen", () => {
     // The internal action code is not shown; the summary says what happened.
     expect(within(dialog).queryByText("OUTCOME_FINALISED")).not.toBeInTheDocument();
     // What the event recorded, as the server names it: labels and words.
-    const recorded = within(dialog).getByText("Overrode the proposal").closest("dl")!;
+    const recorded = within(dialog).getByText("Overrode every proposal").closest("dl")!;
     expect(within(recorded).getByText("Final decision")).toBeInTheDocument();
     expect(within(recorded).getByText("Pass")).toBeInTheDocument();
     expect(within(recorded).getByText("No")).toBeInTheDocument();

@@ -169,6 +169,40 @@ def test_a_rank_corrected_away_from_dbn_takes_the_stripes_with_it() -> None:
     assert dbn.stripes_before == 0
 
 
+def test_resent_stripes_with_a_rank_corrected_away_from_dbn_are_still_cleared() -> None:
+    # A form sends every field back: the count the student already has is
+    # not a request to keep it.
+    dbn = student(current_rank=rank("DAHN_BO"))
+    assert set_before(master(), dbn, 3).status_code == 200
+
+    moved = client_for(administrator()).patch(
+        f"/api/students/{dbn.pk}/",
+        {"current_rank": rank("RED").pk, "stripes_before": 3},
+        format="json",
+    )
+
+    assert moved.status_code == 200, moved.content
+    dbn.refresh_from_db()
+    assert dbn.stripes_before == 0
+
+
+def test_a_new_stripe_count_with_a_rank_corrected_away_from_dbn_is_refused() -> None:
+    dbn = student(current_rank=rank("DAHN_BO"))
+    assert set_before(master(), dbn, 3).status_code == 200
+
+    moved = client_for(administrator()).patch(
+        f"/api/students/{dbn.pk}/",
+        {"current_rank": rank("RED").pk, "stripes_before": 2},
+        format="json",
+    )
+
+    assert moved.status_code == 400, moved.content
+    assert moved.json()["error"]["fields"]["stripes_before"] == [STRIPES_BEFORE_NOT_DBN]
+    dbn.refresh_from_db()
+    assert dbn.stripes_before == 3
+    assert dbn.current_rank == rank("DAHN_BO")
+
+
 @pytest.mark.parametrize(
     ("actor", "rank_code", "refusal"),
     [

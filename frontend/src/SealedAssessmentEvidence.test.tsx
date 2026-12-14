@@ -95,6 +95,8 @@ describe("SealedAssessmentEvidence", () => {
               body: "Chamber too low",
               created_at: "2026-09-18T10:20:00Z",
               after_lock: false,
+              edited_at: null,
+              can_edit: false,
             },
           ],
         }),
@@ -108,6 +110,8 @@ describe("SealedAssessmentEvidence", () => {
               body: "Crisp footwork",
               created_at: "2026-09-18T10:20:00Z",
               after_lock: false,
+              edited_at: null,
+              can_edit: false,
             },
           ],
         }),
@@ -145,6 +149,7 @@ describe("SealedAssessmentEvidence", () => {
               changed_at: "2026-09-18T10:00:00Z",
               reason: "",
               after_lock: false,
+              quiet: false,
             },
             {
               sequence: 2,
@@ -154,6 +159,7 @@ describe("SealedAssessmentEvidence", () => {
               changed_at: "2026-09-19T09:30:00Z",
               reason: "Dropped the guard on review.",
               after_lock: true,
+              quiet: false,
             },
           ],
         }),
@@ -167,6 +173,48 @@ describe("SealedAssessmentEvidence", () => {
     expect(change).toHaveTextContent("Master Park");
     expect(change).toHaveTextContent("after the lock");
     expect(screen.queryByTestId("remark-change-5-1")).toBeNull();
+  });
+
+  it("does not show a mark its marker fixed while marking", async () => {
+    mockGetSummary.mockResolvedValue(summary);
+    mockGetItems.mockResolvedValue({
+      count: 1,
+      next: null,
+      previous: null,
+      results: [
+        item({
+          id: 8,
+          changes: [
+            {
+              sequence: 1,
+              from_result_display: "Not assessed",
+              to_result_display: "Not met",
+              changed_by_name: "Casey Reed",
+              changed_at: "2026-09-18T10:00:00Z",
+              reason: "",
+              after_lock: false,
+              quiet: false,
+            },
+            {
+              sequence: 2,
+              from_result_display: "Not met",
+              to_result_display: "Met",
+              changed_by_name: "Casey Reed",
+              changed_at: "2026-09-18T10:01:00Z",
+              reason: "",
+              after_lock: false,
+              quiet: true,
+            },
+          ],
+        }),
+      ],
+    });
+
+    renderEvidence();
+
+    expect(await screen.findByText("3 / 4 required met · 1 not met")).toBeVisible();
+    expect(screen.queryByTestId("remark-change-8-2")).toBeNull();
+    expect(screen.queryByText(/Changed from/)).toBeNull();
   });
 
   it("shows a first mark made after the lock, even on a met item with no comments", async () => {
@@ -187,6 +235,7 @@ describe("SealedAssessmentEvidence", () => {
               changed_at: "2026-09-19T09:30:00Z",
               reason: "Seen on the recording.",
               after_lock: true,
+              quiet: false,
             },
           ],
         }),

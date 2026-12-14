@@ -42,15 +42,21 @@ flowchart LR
    each item **Met** or **Not met**. Anyone marking or reviewing can add comments
    to an item, including one that is already marked and from several people (each
    adds their own observations); they keep their author and time and are never
-   edited or removed, and adding one never changes the mark;
+   removed, and adding one never changes the mark. Its author can reword a comment
+   until the candidate's assessment is completed (it then shows "edited"; the old
+   words are not kept), and after that it is kept as written;
    category results are worked out from the items. Attendance is confirmed in bulk: tick the no-shows
    and confirm.
 4. **Lock.** A session can only be locked when every assessment is complete.
    Locking ends the grading and opens the decisions.
    - _Until the lock_, a mark can be changed, including on a completed assessment, but
-     every change after the first mark needs a written reason (even changing your own, even
-     clearing it). The change, who made it, when and why are kept and shown on the item, and
-     a completed assessment keeps every required item marked. The log starts with the release
+     every change after the first mark needs a written reason, clearing it included. The
+     exception is fixing your own slip while marking: until the candidate's assessment is
+     completed, you can switch, clear or set again a mark that is your own (or an item left
+     unmarked) without a reason, as long as no change on that item has needed one. Such a
+     fix is not listed under the item, on the record or in its PDF, and leaves one line in
+     the audit log ("Kicks corrected from Met to Not met for student 123-4-001."). Every other change, who made it, when and why are kept
+     and shown on the item, and a completed assessment keeps every required item marked. The log starts with the release
      that added it (0.2.0-rc.8): an item marked before then begins with its mark at that time,
      credited to its assessor, and changes made before it, including a mark cleared then, are
      not known.
@@ -61,10 +67,17 @@ flowchart LR
      candidate's record is fixed.
    - _Withdrawing:_ after the lock, a candidate can be withdrawn with a recorded reason by
      someone with the authority.
-5. **Propose an outcome.** In the locked session, instructors propose **Pass**, **Fail** or
-   **Conditional**. A conditional result must say what the candidate still has to do.
+5. **Propose an outcome.** In the locked session, each instructor proposes **Pass**,
+   **Conditional** or **Fail** for a candidate, and can revise their own proposal; nobody's
+   proposal replaces another's. Everyone who can open the grading (instructors, the
+   Master and administrators) sees every proposal, most senior rank first, and is told
+   when they disagree.
 6. **Final decision.** Only a person with _final grading decision_ authority
-   (the Master) can finalise an outcome. A finalised outcome can never be edited.
+   (the Master) can finalise an outcome; a conditional result must say what the candidate
+   still has to do. A finalised outcome can never be edited, and no proposal can be made
+   for it after. A proposal made while the Master is still deciding is kept but holds
+   nothing up: the Master's decision stands, and its line in the audit log names every
+   proposal held when it was recorded.
    Decisions the Master has chosen but not yet recorded ("staged") are saved on the
    server for that Master alone, so a session that times out or a closed tab loses
    nothing. A change made just before leaving the board (taking a decision off
@@ -98,7 +111,7 @@ builds each file, and the app saves it under a name that sorts by date
 - **Candidate records**, once a candidate's assessment is sealed. Tick the candidates on the
   session page (with Select all, up to 60 at a time) and choose **Download records (PDF)**, or
   use **Download PDF** on a sealed record. Each record starts on a new page and holds what the
-  record screen shows: who they are (never a date of birth), the outcome and proposal, the
+  record screen shows: who they are (never a date of birth), the outcome and every proposal, the
   promotion or withdrawal, the core areas and every requirement with its mark, comments and
   mark changes, the overall note, the changes after the lock, and a signature line for the
   Master. Each is stamped **Provisional** until the final decision, **Final** after, or
@@ -156,7 +169,7 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   the session summary reads "Stripe 3 · 82%".
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
 - A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
-- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once a grading in KukGrade has set it (a promotion, or a DBN grading with its final decision), or below black belt while they hold a black belt ID.
+- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once a grading in KukGrade has set it (a promotion, or a DBN grading with its final decision), or below black belt while they hold a black belt ID. Correcting a DBN to another rank also clears the stripes they held from before KukGrade (a new stripe count sent with it is refused).
 - Search by name, ID (current or previous, with or without its hyphens), rank or status; filter by rank and status. See [Search](#search).
 
 ## The syllabus
@@ -313,7 +326,7 @@ address in their details.
 | --- | :-: | :-: | :-: |
 | View ranks, syllabus, students, history | ✓ | ✓ |  |
 | Add and edit students; manage sessions, candidates and assessments | ✓ | ✓ |  |
-| Propose or revise an outcome | ✓ | ✓ |  |
+| Propose or revise an outcome | ✓ |  |  |
 | **Make final grading decisions** (`can_make_final_grading_decision`) |  |  | ✓ |
 | **Promote students** (`can_promote_student`) |  |  | ✓ |
 | **Override locked sessions** (`can_override_locked_session`) |  |  | ✓ |
@@ -359,8 +372,8 @@ a real club. See [demo.md](demo.md) for how to run it.
   the real ones, and any number of people can use the same account at once.
 - **A made-up club**, with a grading in every state: completed (with promotions and a Master
   override of a recommendation), locked and waiting for the final decision (with marks changed
-  before and after the lock), open with assessments part way, planned
-  with students not yet registered, and cancelled and archived. Its DBNs show stripes,
+  before and after the lock, and two proposals that disagree), open with assessments part
+  way, planned with students not yet registered, and cancelled and archived. Its DBNs show stripes,
   readiness above and below 75%, and no grading yet.
 - **It resets itself** every few hours (`KUKGRADE_DEMO_RESET_HOURS`, default 6), so whatever
   visitors type does not last. The accounts stay, so nobody is signed out. A banner shows when.

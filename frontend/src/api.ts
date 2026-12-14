@@ -24,6 +24,8 @@ export type CandidateAssessment = components["schemas"]["CandidateAssessment"];
 export type CandidateAssessmentItem = components["schemas"]["CandidateAssessmentItem"];
 export type CandidateAssessmentItemResult = components["schemas"]["ResultEnum"];
 export type CandidateOutcome = components["schemas"]["CandidateOutcome"];
+/** One instructor's proposal in a candidate's register. */
+export type OutcomeProposal = components["schemas"]["OutcomeProposal"];
 export type KeptStagedDecision = Schemas["KeptStagedDecision"];
 export type CandidateOutcomeOutcome = components["schemas"]["CandidateOutcomeOutcomeEnum"];
 export type Promotion = components["schemas"]["Promotion"];
@@ -503,10 +505,20 @@ export function updateCandidateAssessmentItem(id: number, body: Schemas["Patched
   return answer(api.PATCH("/api/gradings/assessment-items/{id}/", { params: { path: { id } }, body }));
 }
 
-/** Add a comment to an item. A comment is kept as written; a correction is another. */
+/** Add a comment to an item. */
 export function addAssessmentItemComment(id: number, body: string) {
   return answer(
     api.POST("/api/gradings/assessment-items/{id}/comments/", { params: { path: { id } }, body: { body } }),
+  );
+}
+
+/** Reword your own comment, while the candidate is being marked (its `can_edit`). */
+export function editAssessmentItemComment(id: number, commentId: number, body: string) {
+  return answer(
+    api.PATCH("/api/gradings/assessment-items/{id}/comments/{comment_id}/", {
+      params: { path: { id, comment_id: commentId } },
+      body: { body },
+    }),
   );
 }
 

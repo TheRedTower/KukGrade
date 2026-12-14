@@ -82,6 +82,7 @@ export function CandidateDialogs({
           candidate={proposal.item.candidate}
           assessment={proposal.item.assessment}
           existingOutcome={proposal.item.outcome}
+          canPropose={proposal.item.candidate.can_propose}
           onClose={proposal.close}
           onSuccess={() => {
             work.refreshCandidateWork();

@@ -20,14 +20,19 @@ from django.db import transaction
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from data_imports.legacy_checks import CheckKind, legacy_checks
 from data_imports.models import ImportBatch
 from data_imports.services import SheetState, legacy_sheets, row_counts
 from demo import seed
-from demo.personas import DEMO_PASSWORD, PERSONA_EMAILS, PERSONAS
-from demo.testing import session_named, sign_in
+from demo.personas import DEMO_PASSWORD, PERSONAS
+from demo.testing import persona_users, session_named, sign_in
+from gradings.assessment_services import (
+    assessment_marks_open,
+    comment_can_be_edited,
+    item_change_needs_reason,
+    quiet_change_allowed,
+)
 from gradings.models import (
     AssessmentItemComment,
     AssessmentItemResultChange,
@@ -37,6 +42,7 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     LegacyGradingRecord,
+    OutcomeProposal,
     Promotion,
 )
 from gradings.read_models import READINESS_PERCENT
@@ -144,7 +150,7 @@ def test_the_locked_grading_waits_for_the_masters_decision() -> None:
     assert outcomes.count() == 6
     assert not outcomes.filter(status=CandidateOutcome.Status.FINALISED).exists()
     proposed = set(
-        outcomes.filter(status=CandidateOutcome.Status.PROPOSED).values_list(
+        OutcomeProposal.objects.filter(outcome__in=outcomes).values_list(
             "proposed_outcome",
             flat=True,
         ),
@@ -153,10 +159,31 @@ def test_the_locked_grading_waits_for_the_masters_decision() -> None:
 
 
 @pytest.mark.django_db
+def test_the_master_sees_one_register_where_the_instructors_disagree() -> None:
+    session = session_named("Spring Grading")
+    dbn = GradingCandidate.objects.get(session=session, from_rank__code="DAHN_BO")
+    client = sign_in("master@demo.example.com")
+
+    outcome = client.get(f"/api/gradings/candidates/{dbn.pk}/").json()["outcome"]
+
+    assert [entry["proposed_by_name"] for entry in outcome["proposals"]] == [
+        "PKJN Mia Master",
+        "SBN Ian Instructor",
+    ]
+    assert outcome["proposals_disagree"] is True
+    others = OutcomeProposal.objects.filter(
+        outcome__candidate__session=session
+    ).exclude(outcome__candidate=dbn)
+    assert set(others.values_list("proposed_by__email", flat=True)) == {
+        "instructor@demo.example.com"
+    }
+
+
+@pytest.mark.django_db
 def test_the_promotion_ledger_has_history_including_a_master_override() -> None:
     assert Promotion.objects.count() == 14
     overridden = CandidateOutcome.objects.filter(
-        proposed_outcome="FAIL",
+        proposals__proposed_outcome="FAIL",
         final_outcome="PASS",
     )
     assert overridden.count() == 1
@@ -270,7 +297,10 @@ def test_the_masters_pass_for_a_dbn_is_a_stripe_and_no_promotion() -> None:
     )
     outcome = candidate.outcome
     assert outcome.status == CandidateOutcome.Status.PROPOSED
-    assert outcome.proposed_outcome == CandidateOutcome.Outcome.PASS
+    assert outcome.proposals.filter(
+        proposed_by__email="instructor@demo.example.com",
+        proposed_outcome=CandidateOutcome.Outcome.PASS,
+    ).exists()
     client = sign_in("master@demo.example.com")
     student = f"/api/students/{candidate.student_id}/"
     assert client.get(student).json()["stripes"] == 0
@@ -353,8 +383,32 @@ def test_nothing_is_dated_after_the_grading_it_belongs_to() -> None:
 
 
 @pytest.mark.django_db
+def test_the_instructor_can_fix_their_slip_and_reword_while_marking() -> None:
+    """docs/demo.md: on an open grading's part-way assessment the Instructor
+    fixes their own mark without a reason and rewords their own comment; the
+    Master's change to the same mark asks why, and the Master cannot reword."""
+    users = persona_users()
+    master = users["master@demo.example.com"]
+    instructor = users["instructor@demo.example.com"]
+    comment = AssessmentItemComment.objects.filter(
+        item__assessment__candidate__session=session_named("Summer Grading"),
+        item__assessment__status=CandidateAssessment.Status.IN_PROGRESS,
+        author=instructor,
+    ).first()
+    assert comment is not None
+    item = comment.item
+    changes = list(AssessmentItemResultChange.objects.filter(item=item))
+
+    assert quiet_change_allowed(item, instructor, changes)
+    assert assessment_marks_open(item.assessment, master)
+    assert item_change_needs_reason(item, master, changes)
+    assert comment_can_be_edited(comment, instructor)
+    assert not comment_can_be_edited(comment, master)
+
+
+@pytest.mark.django_db
 def test_only_the_master_may_decide_and_nobody_is_a_superuser() -> None:
-    users = {user.email: user for user in User.objects.filter(email__in=PERSONA_EMAILS)}
+    users = persona_users()
     master = users["master@demo.example.com"]
     instructor = users["instructor@demo.example.com"]
     administrator = users["administrator@demo.example.com"]

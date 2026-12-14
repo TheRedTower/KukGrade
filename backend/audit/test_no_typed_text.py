@@ -19,7 +19,7 @@ from data_imports.testing import legacy_record
 from gradings.assessment_services import update_candidate_assessment
 from gradings.legacy_services import void_legacy_record
 from gradings.models import CandidateOutcome, GradingCandidate, GradingSession
-from gradings.outcome_services import propose_candidate_outcome, propose_for_candidate
+from gradings.outcome_services import propose_for_candidate
 from gradings.services import (
     apply_candidate_update,
     transition_grading_session,
@@ -88,8 +88,9 @@ def test_a_grading_leaves_none_of_its_typed_text_in_the_log() -> None:
     proposal = propose_for_candidate(
         built, CandidateOutcome.Outcome.PASS, f"{TYPED} first", actor
     )
-    propose_candidate_outcome(
-        proposal, CandidateOutcome.Outcome.FAIL, f"{TYPED} second", actor
+    assert proposal.proposals.count() == 1
+    propose_for_candidate(
+        built, CandidateOutcome.Outcome.FAIL, f"{TYPED} second", actor
     )
     withdraw_locked_candidate(
         built,
@@ -152,7 +153,7 @@ def test_a_withdrawal_says_whether_a_note_and_a_proposal_went_with_it() -> None:
     )
     shown = _shown(event)
     assert shown["Note given"] == "Yes"
-    assert shown["Proposal discarded"] == "Pass"
+    assert shown["Proposals discarded"] == "Pass"
     assert TYPED not in str(shown)
 
 

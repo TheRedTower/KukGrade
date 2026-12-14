@@ -2,7 +2,7 @@ import { buttonClass } from "./buttonClass";
 import { ErrorText } from "./ErrorText";
 import { type BoardRow, type StagedDecision } from "./adjudicationBoard";
 import { outcomeTone } from "./badgeClass";
-import { ResultBadge } from "./StatusBadge";
+import { DisagreeBadge, ResultBadge } from "./StatusBadge";
 import { CheckIcon } from "./Icons";
 import { useChoices } from "./choices";
 import "./OutcomeControls.css";
@@ -88,12 +88,18 @@ export function CohortDecisionQueue({
         {
           key: "proposal",
           header: "Proposal",
-          render: (row) =>
-            row.outcome?.proposed_outcome ? (
-              <ResultBadge result={row.outcome.proposed_outcome}>{row.outcome.proposed_outcome_display}</ResultBadge>
+          // The most senior proposal (the server lists it first), flagged when others differ.
+          render: (row) => {
+            const lead = row.outcome?.proposals[0];
+            return lead ? (
+              <span className="row row--wrap row--1">
+                <ResultBadge result={lead.proposed_outcome}>{lead.proposed_outcome_display}</ResultBadge>
+                {row.outcome?.proposals_disagree && <DisagreeBadge>Disagree</DisagreeBadge>}
+              </span>
             ) : (
               <span className="cab-flags meta">Awaiting proposal</span>
-            ),
+            );
+          },
         },
         {
           key: "decision",

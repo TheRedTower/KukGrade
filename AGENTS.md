@@ -46,8 +46,8 @@ Each line is the rule; the link holds its detail.
 - Every state change goes through a service that writes its audit event in the same transaction ([architecture](docs/architecture.md#principles)).
 - Student details, attendance, grading comments and outcomes are personal data; every API action and screen grants the least it needs ([SECURITY](SECURITY.md), [privacy](docs/privacy.md)).
 - Audit events name a student by WKSA ID and record only that typed text was written or changed ([privacy](docs/privacy.md)).
-- History stays reproducible: final decisions, marks, comments, promotions and audit events are kept as written; a finished session is archived ([architecture](docs/architecture.md#principles), [features](docs/features.md)).
-- Every grading assesses the cumulative syllabus through one resolver; changing a mark after it is first set needs a written reason ([architecture](docs/architecture.md#principles)).
+- History stays reproducible: final decisions, marks, promotions and audit events are kept as written, and comments once the assessment is completed; a finished session is archived ([architecture](docs/architecture.md#principles), [features](docs/features.md)).
+- Every grading assesses the cumulative syllabus through one resolver; changing a mark after it is first set needs a written reason, except a person fixing their own mark before the assessment is completed, while the item has no reasoned change ([architecture](docs/architecture.md#principles)).
 - Test data is made up; secrets, credentials, production exports and real student data stay out of the repository ([CONTRIBUTING](CONTRIBUTING.md)).
 - Ask the owner before building anything under the roadmap's "Needs a decision first", and before a new dependency or a large schema or workflow choice ([roadmap](docs/roadmap.md)).
 - Every miss becomes a guard: a miss found after a change was handed over as done is fixed together with the check that would have caught it, or the PR says why only a person can ([development](docs/development.md#every-miss-becomes-a-guard)).

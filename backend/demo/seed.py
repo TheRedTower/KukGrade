@@ -1,10 +1,12 @@
 """The made-up club the demo site shows.
 
-Everything is built through the same services the application uses, so the
-audit log, the assessment snapshots and the promotion ledger are the real
-thing. Only two shortcuts are taken, both for speed: the bulk "all met"
-result on an assessment that nobody is meant to look at closely, and
-backdating of the finished gradings (the services stamp "now").
+Almost everything is built through the same services the application uses,
+so the assessment snapshots and the promotion ledger are the real thing. The
+shortcuts: `judge` writes most Met marks in one step, for speed, so the audit
+log names only the not-met and praised ones it makes through the service; the
+imported history's batch is written as already committed; and the past
+gradings and the club's setup are backdated, so they carry their own dates
+(the services stamp "now").
 
 Dates are relative to today so the demo never looks stale, and the gradings
 are built oldest first because a student may hold only one unsettled

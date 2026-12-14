@@ -54,8 +54,8 @@ flowchart LR
      exception is fixing your own slip while marking: until the candidate's assessment is
      completed, you can switch, clear or set again a mark that is your own (or an item left
      unmarked) without a reason, as long as no change on that item has needed one. Such a
-     fix shows in no history and leaves one line in the audit log ("Kicks corrected from
-     Met to Not met for student 123-4-001."). Every other change, who made it, when and why are kept
+     fix is not listed under the item, on the record or in its PDF, and leaves one line in
+     the audit log ("Kicks corrected from Met to Not met for student 123-4-001."). Every other change, who made it, when and why are kept
      and shown on the item, and a completed assessment keeps every required item marked. The log starts with the release
      that added it (0.2.0-rc.8): an item marked before then begins with its mark at that time,
      credited to its assessor, and changes made before it, including a mark cleared then, are
@@ -69,10 +69,15 @@ flowchart LR
      someone with the authority.
 5. **Propose an outcome.** In the locked session, each instructor proposes **Pass**,
    **Conditional** or **Fail** for a candidate, and can revise their own proposal; nobody's
-   proposal replaces another's. The Master sees every proposal, most senior rank first, and is
-   told when they disagree. A conditional result must say what the candidate still has to do.
+   proposal replaces another's. Everyone who can open the grading (instructors, the
+   Master and administrators) sees every proposal, most senior rank first, and is told
+   when they disagree.
 6. **Final decision.** Only a person with _final grading decision_ authority
-   (the Master) can finalise an outcome. A finalised outcome can never be edited.
+   (the Master) can finalise an outcome; a conditional result must say what the candidate
+   still has to do. A finalised outcome can never be edited, and no proposal can be made
+   for it after. A proposal made while the Master is still deciding is kept but holds
+   nothing up: the Master's decision stands, and its line in the audit log names every
+   proposal held when it was recorded.
    Decisions the Master has chosen but not yet recorded ("staged") are saved on the
    server for that Master alone, so a session that times out or a closed tab loses
    nothing. A change made just before leaving the board (taking a decision off
@@ -164,7 +169,7 @@ marked as made-up data. A file that has left the app is the school's to keep saf
   the session summary reads "Stripe 3 · 82%".
 - Correcting a date of birth moves the student's open registrations to the right age band, unless an assessment form is already prepared in a different band: then it is refused until the form is removed. A withdrawn registration takes its band afresh when it is reinstated, under the same rule.
 - A withdrawn candidate whose student has since left cannot be reinstated until the student is reinstated, as a new registration would be refused.
-- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once a grading in KukGrade has set it (a promotion, or a DBN grading with its final decision), or below black belt while they hold a black belt ID.
+- Only an administrator can correct a student's rank, by hand on their record, to fix a rank entered by mistake; a promotion changes it otherwise, and a correction is never added to their rank history. It cannot be corrected while they are registered for a grading that has not reached its result (withdraw them first), once a grading in KukGrade has set it (a promotion, or a DBN grading with its final decision), or below black belt while they hold a black belt ID. Correcting a DBN to another rank also clears the stripes they held from before KukGrade (a new stripe count sent with it is refused).
 - Search by name, ID (current or previous, with or without its hyphens), rank or status; filter by rank and status. See [Search](#search).
 
 ## The syllabus
@@ -367,8 +372,8 @@ a real club. See [demo.md](demo.md) for how to run it.
   the real ones, and any number of people can use the same account at once.
 - **A made-up club**, with a grading in every state: completed (with promotions and a Master
   override of a recommendation), locked and waiting for the final decision (with marks changed
-  before and after the lock), open with assessments part way, planned
-  with students not yet registered, and cancelled and archived. Its DBNs show stripes,
+  before and after the lock, and two proposals that disagree), open with assessments part
+  way, planned with students not yet registered, and cancelled and archived. Its DBNs show stripes,
   readiness above and below 75%, and no grading yet.
 - **It resets itself** every few hours (`KUKGRADE_DEMO_RESET_HOURS`, default 6), so whatever
   visitors type does not last. The accounts stay, so nobody is signed out. A banner shows when.

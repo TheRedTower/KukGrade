@@ -173,11 +173,18 @@ def propose_for_candidate(
     before = _proposal_facts(entry)
     if entry is None:
         entry = OutcomeProposal(outcome=outcome, proposed_by=actor)
+    entry.proposed_outcome = proposed_outcome
+    entry.proposal_notes = proposal_notes
+    # The same normalising clean() that save() runs, so notes resent with only
+    # surrounding whitespace still count as unchanged.
+    entry.clean()
+    if _proposal_facts(entry) == before:
+        # Sent again as it is (a double click, a retry): nothing to revise, so
+        # the entry keeps its rank, as after any promotion it was not revised for.
+        return outcome
     # The rank they hold now orders the register; a later promotion does not.
     entry.rank = actor.rank
     entry.proposed_by_title = title_of(actor)
-    entry.proposed_outcome = proposed_outcome
-    entry.proposal_notes = proposal_notes
     entry.proposed_at = timezone.now()
     entry.save()
     _record_proposal(outcome, before, _proposal_facts(entry), actor)
@@ -230,18 +237,18 @@ def _record_proposal(
 ) -> None:
     # The proposer's own entry before and after: what they said earlier stays
     # visible in the log; the note is recorded only as changed.
+    now = _outcome_label(after["proposed_outcome"])
+    if before["proposed_outcome"] == after["proposed_outcome"]:
+        summary = f"Proposal kept as {now}, its notes changed."
+    elif before["proposed_outcome"]:
+        earlier = _outcome_label(before["proposed_outcome"])
+        summary = f"Outcome proposed as {now}, revising their earlier {earlier}."
+    else:
+        summary = f"Outcome proposed as {now}."
     record(
         AuditAction.OUTCOME_PROPOSED,
         outcome,
-        (
-            f"Outcome proposed as {_outcome_label(after['proposed_outcome'])}"
-            + (
-                ", revising their earlier "
-                f"{_outcome_label(before['proposed_outcome'])}."
-                if before["proposed_outcome"]
-                else "."
-            )
-        ),
+        summary,
         actor=actor,
         metadata={**changes(before, after), **grading_context(outcome.candidate)},
     )

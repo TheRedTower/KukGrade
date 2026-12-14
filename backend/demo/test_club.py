@@ -20,14 +20,19 @@ from django.db import transaction
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import User
 from audit.models import AuditAction, AuditEvent
 from data_imports.legacy_checks import CheckKind, legacy_checks
 from data_imports.models import ImportBatch
 from data_imports.services import SheetState, legacy_sheets, row_counts
 from demo import seed
-from demo.personas import DEMO_PASSWORD, PERSONA_EMAILS, PERSONAS
-from demo.testing import session_named, sign_in
+from demo.personas import DEMO_PASSWORD, PERSONAS
+from demo.testing import persona_users, session_named, sign_in
+from gradings.assessment_services import (
+    assessment_marks_open,
+    comment_can_be_edited,
+    item_change_needs_reason,
+    quiet_change_allowed,
+)
 from gradings.models import (
     AssessmentItemComment,
     AssessmentItemResultChange,
@@ -378,8 +383,32 @@ def test_nothing_is_dated_after_the_grading_it_belongs_to() -> None:
 
 
 @pytest.mark.django_db
+def test_the_instructor_can_fix_their_slip_and_reword_while_marking() -> None:
+    """docs/demo.md: on an open grading's part-way assessment the Instructor
+    fixes their own mark without a reason and rewords their own comment; the
+    Master's change to the same mark asks why, and the Master cannot reword."""
+    users = persona_users()
+    master = users["master@demo.example.com"]
+    instructor = users["instructor@demo.example.com"]
+    comment = AssessmentItemComment.objects.filter(
+        item__assessment__candidate__session=session_named("Summer Grading"),
+        item__assessment__status=CandidateAssessment.Status.IN_PROGRESS,
+        author=instructor,
+    ).first()
+    assert comment is not None
+    item = comment.item
+    changes = list(AssessmentItemResultChange.objects.filter(item=item))
+
+    assert quiet_change_allowed(item, instructor, changes)
+    assert assessment_marks_open(item.assessment, master)
+    assert item_change_needs_reason(item, master, changes)
+    assert comment_can_be_edited(comment, instructor)
+    assert not comment_can_be_edited(comment, master)
+
+
+@pytest.mark.django_db
 def test_only_the_master_may_decide_and_nobody_is_a_superuser() -> None:
-    users = {user.email: user for user in User.objects.filter(email__in=PERSONA_EMAILS)}
+    users = persona_users()
     master = users["master@demo.example.com"]
     instructor = users["instructor@demo.example.com"]
     administrator = users["administrator@demo.example.com"]

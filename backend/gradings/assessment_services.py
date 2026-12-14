@@ -606,7 +606,7 @@ def quiet_change_allowed(
     person fixing their own slip: the candidate is being marked (the session
     open, the assessment not completed), no change on the item (`changes`,
     its log) has needed a reason, and the item is unmarked or its mark is
-    `actor`'s. Such a change shows in no history."""
+    `actor`'s. How such a change is kept and shown: AssessmentItemResultChange."""
     return (
         _being_marked(item.assessment, actor)
         and not any(change.sequence > 1 and not change.quiet for change in changes)

@@ -21,11 +21,13 @@ from gradings.models import (
     GradingCandidate,
     GradingSession,
     OutcomeProposal,
+    StagedDecision,
 )
 from gradings.outcome_services import (
     can_propose,
     finalise_candidate_outcome,
     propose_for_candidate,
+    stage_final_decision,
 )
 from gradings.services import transition_grading_session, withdraw_locked_candidate
 from gradings.testing import (
@@ -227,6 +229,49 @@ def test_revising_changes_only_your_own_entry() -> None:
     assert (other.proposed_outcome, other.proposal_notes) == (FAIL, "Weak stances.")
 
 
+def test_sending_the_same_proposal_again_changes_and_records_nothing() -> None:
+    built = _candidate()
+    ksn = staff("resend-ksn@example.com", rank=rank("KSN"))
+    propose_for_candidate(built, PASS, "Strong forms.", ksn)
+    before = _entry_of(built, ksn)
+    events = AuditEvent.objects.count()
+
+    ksn.rank = rank("SBN")
+    ksn.save()
+    propose_for_candidate(built, PASS, " Strong forms. ", ksn)
+
+    after = _entry_of(built, ksn)
+    assert (after.proposed_at, after.rank, after.proposed_by_title) == (
+        before.proposed_at,
+        rank("KSN"),
+        "KSN",
+    )
+    assert AuditEvent.objects.count() == events
+
+
+def test_notes_are_kept_tidied() -> None:
+    built = _candidate()
+    sbn = staff("tidy-sbn@example.com", rank=rank("SBN"))
+
+    propose_for_candidate(built, PASS, " Strong forms. ", sbn)
+
+    assert _entry_of(built, sbn).proposal_notes == "Strong forms."
+
+
+def test_new_notes_alone_revise_the_proposal() -> None:
+    built = _candidate()
+    sbn = staff("notes-sbn@example.com", rank=rank("SBN"))
+    propose_for_candidate(built, PASS, "Strong forms.", sbn)
+    events = AuditEvent.objects.count()
+
+    propose_for_candidate(built, PASS, "Strong forms and kicks.", sbn)
+
+    assert _entry_of(built, sbn).proposal_notes == "Strong forms and kicks."
+    assert AuditEvent.objects.count() == events + 1
+    event = _events(AuditAction.OUTCOME_PROPOSED)[-1]
+    assert event.summary == "Proposal kept as Pass, its notes changed."
+
+
 def test_revising_after_promotion_takes_the_new_rank() -> None:
     built = _candidate()
     instructor = staff("promoted@example.com", rank=rank("KSN"))
@@ -391,6 +436,31 @@ def test_finalise_event_lists_the_register() -> None:
     assert event.summary.endswith("as 2 of 3 proposals.")
 
 
+def test_a_proposal_after_the_master_starts_deciding_arrives_quietly() -> None:
+    """Owner, 2026-12-13: a proposal made while the Master is deciding is kept
+    and neither refuses nor holds up the decision, which stands regardless;
+    the decision's audit event names every proposal held when it was made."""
+    built = _candidate()
+    sbn = staff("late-sbn@example.com", rank=rank("SBN"))
+    jkn = staff("late-jkn@example.com", rank=rank("JKN"))
+    deciding = master("late-m@example.com")
+    outcome = propose_for_candidate(built, PASS, "", sbn)
+    stage_final_decision(outcome, PASS, "", "", deciding, revision=1)
+
+    propose_for_candidate(built, FAIL, "Weak stances.", jkn)
+    staged = StagedDecision.objects.get(outcome=outcome, author=deciding)
+    assert (staged.final_outcome, staged.revision, staged.discarded) == (PASS, 1, False)
+    finalise_candidate_outcome(outcome, PASS, "", "", deciding)
+
+    outcome.refresh_from_db()
+    assert outcome.final_outcome == PASS
+    event = _events(AuditAction.OUTCOME_FINALISED)[-1]
+    assert event.metadata["proposals"] == [
+        {"proposed_by": str(sbn.pk), "outcome": PASS},
+        {"proposed_by": str(jkn.pk), "outcome": FAIL},
+    ]
+
+
 def test_finalise_event_says_when_it_overrides_every_proposal() -> None:
     built, _ = _three_proposals()
 
@@ -550,6 +620,22 @@ def test_propose_api_returns_the_register() -> None:
     ]
 
 
+def test_propose_api_sent_twice_records_once() -> None:
+    built = _candidate()
+    sbn = staff("twice-sbn@example.com", rank=rank("SBN"))
+    url = f"/api/gradings/candidates/{built.pk}/propose-outcome/"
+    client_for(sbn).post(url, {"proposed_outcome": PASS}, format="json")
+    events = AuditEvent.objects.count()
+
+    again = client_for(sbn).post(
+        url, {"proposed_outcome": PASS, "proposal_notes": " "}, format="json"
+    )
+
+    assert again.status_code == 200, again.json()
+    assert [entry["proposed_outcome"] for entry in again.json()["proposals"]] == [PASS]
+    assert AuditEvent.objects.count() == events
+
+
 def test_propose_answer_costs_no_query_per_entry(
     django_assert_max_num_queries: DjangoAssertNumQueries,
 ) -> None:
@@ -615,13 +701,16 @@ def test_the_roster_costs_no_query_per_entry(
 
 
 def test_features_promises_the_register() -> None:
-    """docs/features.md, step 5: nobody's proposal replaces another's, and the
-    Master sees every proposal, most senior rank first."""
+    """docs/features.md, step 5: nobody's proposal replaces another's, and
+    everyone who can open the grading, administrators too, sees every
+    proposal, most senior rank first."""
     from accounts.permissions_table import FEATURES_DOC
 
     text = " ".join(FEATURES_DOC.read_text().split())
     assert "nobody's proposal replaces another's" in text
     assert "most senior rank first" in text
+    assert "Everyone who can open the grading" in text
+    assert "is kept but holds nothing up" in text
 
     built = _candidate()
     sbn = staff("promise-sbn@example.com", rank=rank("SBN"))
@@ -632,6 +721,16 @@ def test_features_promises_the_register() -> None:
     assert _entry_of(built, sbn).proposed_outcome == PASS
     served = [entry.proposed_by for entry in outcome.proposals.in_register_order()]
     assert served == [sbn, jkn]
+    administrator = staff("promise-admin@example.com", role="administrator")
+    roster = client_for(administrator).get(
+        f"/api/gradings/candidates/?session={built.session_id}"
+    )
+    assert roster.status_code == 200, roster.json()
+    row = next(row for row in results(roster) if row["id"] == built.pk)
+    assert [entry["proposed_outcome"] for entry in row["outcome"]["proposals"]] == [
+        PASS,
+        FAIL,
+    ]
 
 
 def test_api_md_names_the_register_fields() -> None:

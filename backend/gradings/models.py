@@ -996,8 +996,9 @@ class OutcomeProposalQuerySet(KeptQuerySet["OutcomeProposal"]):
 
 class OutcomeProposal(KeptModel):
     """One instructor's proposal for a candidate's outcome. Nobody's entry
-    replaces another's: each instructor revises only their own, and the
-    Master sees them all (owner, 2026-12-10)."""
+    replaces another's: each instructor revises only their own, and everyone
+    who can open the grading, the Master included, sees them all (owner,
+    2026-12-10)."""
 
     if TYPE_CHECKING:
         outcome_id: int
@@ -1473,7 +1474,8 @@ class AssessmentItemResultChange(KeptModel):
     a person fixing their own mark while the candidate is being marked, on an
     item no change has yet needed a reason for. Every other change, clearing
     the mark included, needs one (the database holds this too). A quiet
-    change is kept but shown in no history. The item keeps only its current
+    change is kept, flagged quiet, and left out of the item's shown history;
+    the audit log has one line for it. The item keeps only its current
     mark, and this keeps how it got there. Never edited or deleted, so a printed record
     can show why a mark is what it is. Goes with its item only when the
     item's assessment is deleted.

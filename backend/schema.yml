@@ -6437,6 +6437,11 @@ components:
         outcome_display:
           type: string
           readOnly: true
+        needs_attention:
+          type: boolean
+          readOnly: true
+          description: Whether the row holds the import back until it is fixed or
+            left out.
         excluded:
           type: boolean
           readOnly: true
@@ -6498,6 +6503,7 @@ components:
       - file_values
       - issue_fields
       - issues
+      - needs_attention
       - outcome
       - outcome_display
       - row_number

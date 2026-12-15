@@ -46,11 +46,10 @@ describe("status facts", () => {
       false,
     ]);
     expect([
-      facts.rowNeedsReview({ outcome: "REVIEW_REQUIRED" }),
       facts.rowReady({ outcome: "READY" }),
       facts.rowLeftOut({ outcome: "SKIP_EXISTING" }),
       facts.rowLeftOut({ outcome: "READY" }),
-    ]).toEqual([true, true, true, false]);
+    ]).toEqual([true, true, false]);
     expect([facts.sheetChanged({ state: "CHANGED" }), facts.sheetChanged({ state: "NEW" })]).toEqual([true, false]);
     expect([
       facts.personLinked({ state: "LINKED" }),

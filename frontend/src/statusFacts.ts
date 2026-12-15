@@ -8,6 +8,7 @@ import type {
   GradingHistoryItem,
   GradingSession,
   HistoricalPerson,
+  LegacyCheck,
   LegacySheet,
   StudentStatus,
 } from "./api";
@@ -40,6 +41,11 @@ export const outcomeFinal = <T extends { status?: CandidateOutcome["status"] }>(
   o: T | null | undefined,
 ): o is T & { status: "FINALISED" } => o?.status === "FINALISED";
 
+/** The four stages a session moves through, and which it is at (-1 for a cancelled one, at none). */
+export const SESSION_STAGES = ["DRAFT", "OPEN", "LOCKED", "COMPLETED"] as const;
+export const sessionStage = (status: GradingSession["status"]) =>
+  SESSION_STAGES.indexOf(status as (typeof SESSION_STAGES)[number]);
+
 type Status = { status?: StudentStatus };
 export const hasLeft = (s: Status) => s.status === "LEFT";
 export const isActive = (s: Status) => s.status === "ACTIVE";
@@ -52,9 +58,12 @@ export const isPastGradings = (b: Pick<DataImportBatch, "kind">) => b.kind === "
 export const columnsToMatch = (b: Pick<DataImportBatch, "next_step">) => b.next_step === "MATCH";
 
 type Row = { outcome?: DataImportRow["outcome"] };
-export const rowNeedsReview = (row: Row) => row.outcome === "REVIEW_REQUIRED";
 export const rowReady = (row: Row) => row.outcome === "READY";
 export const rowLeftOut = (row: Row) => row.outcome === "EXCLUDED" || row.outcome === "SKIP_EXISTING";
+
+type Answered = Pick<LegacyCheck, "decision">;
+export const checkKept = (check: Answered) => check.decision === "KEEP";
+export const checkAnsweredByLeavingOut = (check: Answered) => check.decision === "LEAVE_OUT";
 
 export const sheetChanged = (sheet: Pick<LegacySheet, "state">) => sheet.state === "CHANGED";
 

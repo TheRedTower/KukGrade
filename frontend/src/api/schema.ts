@@ -2994,6 +2994,8 @@ export interface components {
             readonly source_locator: string;
             readonly outcome: components["schemas"]["StudentImportRowOutcomeEnum"];
             readonly outcome_display: string;
+            /** @description Whether the row holds the import back until it is fixed or left out. */
+            readonly needs_attention: boolean;
             readonly excluded: boolean;
             /** @description The row's values by KukGrade field, as checked - for a roster wksa_id, first_name, last_name, date_of_birth, current_rank and status, and stripes_before only for a DBN (or a number the file gave another rank, to clear); for historical gradings name, period, current_rank, testing_for_rank, outcome, report, section and note. */
             values: {

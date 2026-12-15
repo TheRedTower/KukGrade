@@ -308,7 +308,7 @@ def finalise_candidate_outcome(
     _validate_outcome_choice(final_outcome, "final_outcome")
 
     cleaned_conditions = (conditional_requirements or "").strip()
-    if final_outcome == CandidateOutcome.Outcome.CONDITIONAL:
+    if CandidateOutcome.requirements_required(final_outcome):
         if not cleaned_conditions:
             raise ValidationError(
                 {"conditional_requirements": [CONDITIONS_REQUIRED_MESSAGE]},

@@ -817,6 +817,14 @@ class CandidateOutcome(KeptModel):
 
     Status = CandidateOutcomeStatus
 
+    @staticmethod
+    def requirements_required(outcome: str | None) -> bool:
+        """Whether a final decision of `outcome` must say what is still
+        required: only a Conditional pass does. The one statement of the rule:
+        this model, the services and the screens (through /api/choices/) all
+        ask it; the database's check below restates it, as SQL cannot ask."""
+        return outcome == GradingOutcome.CONDITIONAL
+
     candidate = models.OneToOneField(
         GradingCandidate,
         on_delete=models.CASCADE,
@@ -974,7 +982,7 @@ class CandidateOutcome(KeptModel):
                     "Final decision attribution is required.",
                 ]
 
-        if self.final_outcome == self.Outcome.CONDITIONAL:
+        if CandidateOutcome.requirements_required(self.final_outcome):
             if not self.conditional_requirements:
                 errors["conditional_requirements"] = [CONDITIONS_REQUIRED_MESSAGE]
         elif self.conditional_requirements:

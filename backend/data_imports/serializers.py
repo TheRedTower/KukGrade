@@ -270,6 +270,12 @@ class ImportRowSerializer(ModelSerializer):
         child=serializers.CharField(),
         help_text="The fields the issues are about (a roster's), to mark them.",
     )
+    needs_attention = serializers.BooleanField(
+        read_only=True,
+        help_text=(
+            "Whether the row holds the import back until it is fixed or left out."
+        ),
+    )
     corrected_fields = serializers.SerializerMethodField(
         help_text="The fields whose value is the importer's fix, not the file's.",
     )
@@ -296,6 +302,7 @@ class ImportRowSerializer(ModelSerializer):
             "source_locator",
             "outcome",
             "outcome_display",
+            "needs_attention",
             "excluded",
             "values",
             "issues",

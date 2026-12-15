@@ -153,7 +153,8 @@ export function AssessmentItemRow({
     if (item.reason_required) onAskChange(result);
     else onMark(result);
   };
-  const clearing = pendingResult === "NOT_ASSESSED";
+  // Asking why a mark is taken away: the change sets no mark.
+  const clearing = isAsking && !isMarked({ result: pendingResult });
 
   return (
     <div

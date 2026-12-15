@@ -420,6 +420,9 @@ def test_the_rows_come_a_page_at_a_time_filtered_and_searched() -> None:
     assert [row["row_number"] for row in review] == [4]
     assert review[0]["issues"] == ["Date of birth 'not a date' is not a valid date."]
     assert review[0]["outcome_display"] == "Needs attention"
+    # The server says which rows hold the import back, to offer leaving them out.
+    assert review[0]["needs_attention"] is True
+    assert [row["needs_attention"] for row in first["results"]] == [False, False]
     assert [
         row["row_number"] for row in results(client.get(url, {"search": "blair"}))
     ] == [

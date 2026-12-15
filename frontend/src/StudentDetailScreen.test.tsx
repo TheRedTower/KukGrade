@@ -20,6 +20,18 @@ vi.mock("./auth", () => ({
   useAuth: () => ({ user: currentUser, status: "authenticated" }),
 }));
 
+// Counts every time the change-status dialog is drawn, even for one frame.
+const statusDialogDrawn = vi.fn();
+vi.mock("./StudentStatusDialog", async () => {
+  const actual = await vi.importActual<typeof import("./StudentStatusDialog")>("./StudentStatusDialog");
+  return {
+    StudentStatusDialog: (props: Parameters<typeof actual.StudentStatusDialog>[0]) => {
+      statusDialogDrawn();
+      return actual.StudentStatusDialog(props);
+    },
+  };
+});
+
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
   return {
@@ -246,6 +258,34 @@ describe("StudentDetailScreen delete action", () => {
     await user.click(within(dialog).getByRole("button", { name: "Reinstate" }));
 
     await waitFor(() => expect(mockUpdateStudent).toHaveBeenCalledWith(42, { status: "ACTIVE" }));
+  });
+
+  it("closes the reinstate dialog without drawing the change-status one", async () => {
+    signInAsAdministrator();
+    const left = {
+      ...student,
+      status: "LEFT",
+      status_display: "Left",
+      can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: true,
+    };
+    mockGetStudent.mockResolvedValueOnce(left).mockResolvedValue({ ...student, can_be_reinstated: false });
+    mockUpdateStudent.mockResolvedValue(student);
+    statusDialogDrawn.mockClear();
+    const user = userEvent.setup();
+
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Reinstate student" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Reinstate student" })).getByRole("button", {
+        name: "Reinstate",
+      }),
+    );
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Change status" })).toBeInTheDocument();
+    expect(statusDialogDrawn).not.toHaveBeenCalled();
   });
 
   it("shows why a reinstatement was refused", async () => {

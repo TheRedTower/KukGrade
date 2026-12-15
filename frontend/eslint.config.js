@@ -4,6 +4,8 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
+import servedCodes from "./eslint-rules/servedCodes.js";
+
 // Every query and mutation is named in src/queryKeys.ts, so a screen that
 // reads a list and one that changes it agree on what it is called.
 const QUERY_KEYS = [
@@ -11,29 +13,6 @@ const QUERY_KEYS = [
     selector:
       ":matches(Property[key.name=/^(queryKey|mutationKey)$/], CallExpression[callee.property.name=/^(get|set)Quer(y|ies)(Data|Defaults)$/]) > ArrayExpression",
     message: "Name the key in src/queryKeys.ts and use it from there.",
-  },
-];
-
-// G4, screens ask the server (docs/development.md, review checklist 2): a
-// served status is compared with its value only in a display module. A rule
-// is a served field (can_*, marks_open, being_marked); a display fact is a
-// named helper in src/statusFacts.ts.
-// shortcut: fields are known by name, so a served code under another name (a
-// check's `decision`, a choice's `value`) is not caught; key on the schema's
-// enum types (type-aware lint) if one slips through.
-const STATUS_FIELDS =
-  "status|state|result|outcome|next_step|next_action|final_outcome|proposed_outcome|attendance_status|source|date_precision|registered|kind";
-const CODE = "/^[A-Z][A-Z0-9_]+$/";
-const named = (side) =>
-  `:matches([${side}.property.name=/^(${STATUS_FIELDS})$/], [${side}.name=/^(${STATUS_FIELDS})$/], ` +
-  `[${side}.expression.property.name=/^(${STATUS_FIELDS})$/])`;
-const ASK_THE_SERVER = "A rule is a served field (can_*); a display fact is a helper in src/statusFacts.ts.";
-const SCREENS_ASK_THE_SERVER = [
-  { selector: `BinaryExpression[operator=/^[!=]==?$/][right.value=${CODE}]${named("left")}`, message: ASK_THE_SERVER },
-  { selector: `BinaryExpression[operator=/^[!=]==?$/][left.value=${CODE}]${named("right")}`, message: ASK_THE_SERVER },
-  {
-    selector: `SwitchStatement${named("discriminant")}:has(SwitchCase > Literal[value=${CODE}])`,
-    message: ASK_THE_SERVER,
   },
 ];
 
@@ -50,10 +29,6 @@ const COPY_SHOWS_WORDS = [
     message: "Use the ellipsis character (…), not three dots.",
   },
   { selector: "JSXText[value=/\\b[A-Z]+_[A-Z_]+\\b/]", message: "Show words, not a code." },
-  ...[
-    `:matches(JSXElement, JSXFragment) > JSXExpressionContainer > MemberExpression[property.name=/^(${STATUS_FIELDS})$/]`,
-    `:matches(JSXElement, JSXFragment) > JSXExpressionContainer > ChainExpression > MemberExpression[property.name=/^(${STATUS_FIELDS})$/]`,
-  ].map((selector) => ({ selector, message: "Show the *_display label, not the code." })),
 ];
 
 // The display modules: the facts and the badge, tone and next-step label maps,
@@ -91,12 +66,25 @@ export default tseslint.config(
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: [...TESTS, "src/queryKeys.ts", ...DISPLAY_MODULES],
-    rules: { "no-restricted-syntax": ["error", ...QUERY_KEYS, ...SCREENS_ASK_THE_SERVER, ...COPY_SHOWS_WORDS] },
+    rules: { "no-restricted-syntax": ["error", ...QUERY_KEYS, ...COPY_SHOWS_WORDS] },
   },
   {
     files: ["src/queryKeys.ts"],
-    rules: { "no-restricted-syntax": ["error", ...SCREENS_ASK_THE_SERVER, ...COPY_SHOWS_WORDS] },
+    rules: { "no-restricted-syntax": ["error", ...COPY_SHOWS_WORDS] },
   },
+  // G4, screens ask the server (docs/development.md, review checklist 2), and
+  // G5's codes shown as text: what is a served code is TypeScript's answer
+  // (eslint-rules/servedCodes.js), so a new field is guarded the day `make
+  // types` adds it. They read types, so only the files they cover pay for it.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: TESTS,
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { kukgrade: servedCodes },
+    rules: { "kukgrade/ask-the-server": "error", "kukgrade/show-words": "error" },
+  },
+  // A display module compares codes, but still shows words.
+  { files: DISPLAY_MODULES, rules: { "kukgrade/ask-the-server": "off" } },
   {
     files: DISPLAY_MODULES,
     rules: { "no-restricted-syntax": ["error", ...QUERY_KEYS, ...COPY_SHOWS_WORDS] },

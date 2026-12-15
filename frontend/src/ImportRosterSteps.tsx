@@ -36,7 +36,7 @@ import { useDirtySet } from "./useDirtySet";
 import { useImportRefresh } from "./useImportRefresh";
 import { usePagedQuery } from "./usePagedQuery";
 import { useUrlFilters } from "./useUrlFilters";
-import { rowNeedsReview, rowReady } from "./statusFacts";
+import { rowReady } from "./statusFacts";
 
 // A student list's steps before it is saved, on the same screens as past
 // gradings (StudentListImport): the file, the things to check (the columns
@@ -324,7 +324,7 @@ const SHOWN = ["all", "READY", "REVIEW_REQUIRED", "SKIP_EXISTING", "EXCLUDED"] a
 /** A row in a line: what it holds as KukGrade will save it, or why it waits. */
 function rowHint(batch: DataImportBatch, row: DataImportRow): string {
   if (row.excluded) return "Left out";
-  if (rowNeedsReview(row)) return row.issues.join(" ");
+  if (row.needs_attention) return row.issues.join(" ");
   return [row.outcome_display, importKinds[batch.kind].reviewDetail(row)].filter(Boolean).join(" · ");
 }
 

@@ -57,7 +57,8 @@ export function StudentDetailScreen() {
   const studentId = id ?? 0;
 
   // Modals state
-  const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
+  // Which status dialog was opened, so a refreshed record never swaps one for the other.
+  const [statusDialog, setStatusDialog] = useState<"reinstate" | "change" | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
 
@@ -81,7 +82,7 @@ export function StudentDetailScreen() {
     mutationFn: (change: { id: number; status: StudentStatus }) => updateStudent(change.id, { status: change.status }),
     onSuccess: async (_saved, change) => {
       await refresh.afterStudentChange(queryClient, change.id);
-      setIsStatusModalOpen(false);
+      setStatusDialog(null);
     },
     onError: (err) => setStatusError(errorMessage(err, "The student's status could not be changed.")),
   });
@@ -134,6 +135,14 @@ export function StudentDetailScreen() {
   });
 
   const student = studentQuery.data;
+  // A refreshed record that no longer offers the open dialog closes it, so it never reopens by itself.
+  if (
+    student &&
+    ((statusDialog === "reinstate" && !student.can_be_reinstated) ||
+      (statusDialog === "change" && !student.can_be_edited))
+  ) {
+    setStatusDialog(null);
+  }
   const statusMeaning = useChoices().student_statuses.find((choice) => choice.value === student?.status)?.description;
   const rankHistory = rankHistoryQuery.data;
 
@@ -201,7 +210,7 @@ export function StudentDetailScreen() {
                 variant="secondary"
                 onClick={() => {
                   setStatusError(null);
-                  setIsStatusModalOpen(true);
+                  setStatusDialog("reinstate");
                 }}
               >
                 Reinstate student
@@ -458,7 +467,7 @@ export function StudentDetailScreen() {
                   block
                   onClick={() => {
                     setStatusError(null);
-                    setIsStatusModalOpen(true);
+                    setStatusDialog("change");
                   }}
                 >
                   Change status
@@ -482,7 +491,7 @@ export function StudentDetailScreen() {
         </div>
       </div>
 
-      {isStatusModalOpen && student.can_be_reinstated && (
+      {statusDialog === "reinstate" && student.can_be_reinstated && (
         <ConfirmDialog
           title="Reinstate student"
           confirmLabel="Reinstate"
@@ -490,7 +499,7 @@ export function StudentDetailScreen() {
           pending={isSavingStatus}
           error={statusError}
           startOnCancel
-          onClose={() => setIsStatusModalOpen(false)}
+          onClose={() => setStatusDialog(null)}
           onConfirm={() => {
             setStatusError(null);
             statusMutation.mutate({ id: student.id, status: "ACTIVE" });
@@ -503,13 +512,13 @@ export function StudentDetailScreen() {
         </ConfirmDialog>
       )}
 
-      {isStatusModalOpen && student.can_be_edited && (
+      {statusDialog === "change" && student.can_be_edited && (
         <StudentStatusDialog
           error={statusError}
           name={student.full_name}
           saving={isSavingStatus}
           status={student.status as StudentStatus}
-          onClose={() => setIsStatusModalOpen(false)}
+          onClose={() => setStatusDialog(null)}
           onSave={(status) => {
             setStatusError(null);
             statusMutation.mutate({ id: student.id, status });

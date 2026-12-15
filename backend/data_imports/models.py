@@ -300,3 +300,8 @@ class ImportRow(models.Model):
 
     def __str__(self) -> str:
         return f"Import #{self.batch_id} row {self.row_number} ({self.outcome})"
+
+    @property
+    def needs_attention(self) -> bool:
+        """The row holds the import back until it is fixed or left out."""
+        return self.outcome == ImportRow.Outcome.REVIEW_REQUIRED

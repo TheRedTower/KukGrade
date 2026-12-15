@@ -159,7 +159,7 @@ class Student(models.Model):
             and form is not wksa_ids.BLACK_BELT_ID
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
-        if self.status == Student.Status.LEFT and self._state.adding:
+        if not Student.status_set_by_hand(self.status) and self._state.adding:
             errors["status"] = [LEFT_ONLY_AFTER_YEARS_MESSAGE]
         if not self.first_name:
             errors["first_name"] = ["First name is required."]
@@ -178,6 +178,13 @@ class Student(models.Model):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
+
+    @staticmethod
+    def status_set_by_hand(status: str | None) -> bool:
+        """Whether a person may set `status`: Left is set only by time, five
+        years Inactive. The one statement of the rule: this model, the
+        services, the imports and the screens (through /api/choices/) all ask it."""
+        return status != Student.Status.LEFT
 
     @property
     def has_left(self) -> bool:

@@ -56,6 +56,7 @@ export function row(overrides: Partial<DataImportRow> = {}): DataImportRow {
     source_locator: "R2",
     outcome: "READY",
     outcome_display: "Ready",
+    needs_attention: false,
     excluded: false,
     values: { wksa_id: "104-2-311", first_name: "Mia", last_name: "Reynolds", current_rank: "Yellow" },
     issues: [],

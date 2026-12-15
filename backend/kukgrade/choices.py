@@ -28,6 +28,7 @@ from data_imports.models import (
     ImportRowOutcome,
 )
 from gradings.models import (
+    CandidateOutcome,
     CandidateProgress,
     GradingOutcome,
     GradingSessionStatus,
@@ -37,7 +38,7 @@ from gradings.models import (
 )
 from kukgrade.serializers import ChoiceSerializer
 from ranks.models import Rank
-from students.models import STUDENT_STATUS_MEANINGS, StudentStatus
+from students.models import STUDENT_STATUS_MEANINGS, Student, StudentStatus
 
 
 def _of(name: str, choices: type[models.TextChoices]) -> type[ChoiceSerializer]:
@@ -168,7 +169,7 @@ def choices(_request: Request) -> Response:
                     {
                         **choice,
                         "description": STUDENT_STATUS_MEANINGS[choice["value"]],
-                        "settable": choice["value"] != StudentStatus.LEFT,
+                        "settable": Student.status_set_by_hand(choice["value"]),
                     }
                     for choice in _listed(StudentStatus)
                 ],
@@ -192,8 +193,9 @@ def choices(_request: Request) -> Response:
                 "outcomes": [
                     {
                         **choice,
-                        "requirements_required": choice["value"]
-                        == GradingOutcome.CONDITIONAL,
+                        "requirements_required": (
+                            CandidateOutcome.requirements_required(choice["value"])
+                        ),
                     }
                     for choice in _listed(GradingOutcome)
                 ],

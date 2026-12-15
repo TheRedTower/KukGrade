@@ -457,6 +457,7 @@ STRIPE_NOT_PROMOTED_MESSAGE = (
     "national testing."
 )
 VOID_REASON_MESSAGE = "A reason is required to void a record."
+MARK_CHANGE_REASON_MESSAGE = "Say why the mark is changing."
 
 
 class WithdrawalReason(models.TextChoices):
@@ -1583,9 +1584,7 @@ class AssessmentItemResultChange(KeptModel):
         super().clean()
         self.reason = (self.reason or "").strip()
         if self.sequence and self.sequence > 1 and not self.quiet and not self.reason:
-            raise ValidationError(
-                {"reason": ["Say why the mark is changing."]},
-            )
+            raise ValidationError({"reason": [MARK_CHANGE_REASON_MESSAGE]})
 
 
 # A promotion as recorded: never changed (Promotion and its database trigger).

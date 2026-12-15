@@ -19,6 +19,7 @@ from gradings.locking import (
     require_pinned,
 )
 from gradings.models import (
+    MARK_CHANGE_REASON_MESSAGE,
     AssessmentItemComment,
     AssessmentItemResultChange,
     CandidateAssessment,
@@ -675,7 +676,7 @@ def update_candidate_assessment_item(
     # Not quiet: a later change, or any after the lock, says why
     # (item_change_needs_reason, without asking the window twice).
     elif (is_later_change or after_lock) and not reason:
-        raise ValidationError({"reason": ["Say why the mark is changing."]})
+        raise ValidationError({"reason": [MARK_CHANGE_REASON_MESSAGE]})
     if (
         result == CandidateAssessmentItem.Result.NOT_ASSESSED
         and not item_mark_can_be_cleared(locked_item)

@@ -7,9 +7,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from django.contrib import admin
 from django.test import Client
 
 from accounts.models import User
+from kukgrade.admin_mixins import ViewOnlyAdmin
 from kukgrade.testing import render_admin_pages
 
 pytestmark = pytest.mark.django_db
@@ -67,23 +69,20 @@ def test_the_emergency_settings_serve_only_the_admin_on_loopback() -> None:
     assert settings_admin.SECURE_SSL_REDIRECT is False
 
 
-VIEW_ONLY_MODELS = [
-    ("students", "student"),
-    ("students", "retiredwksaid"),
-    ("gradings", "gradingsession"),
-    ("gradings", "gradingcandidate"),
-    ("gradings", "candidateassessment"),
-    ("gradings", "candidateassessmentitem"),
-    ("gradings", "candidateoutcome"),
-    ("gradings", "promotion"),
-    ("ranks", "rank"),
-    ("syllabus", "syllabusitem"),
-    ("syllabus", "syllabusrequirement"),
-    ("audit", "auditevent"),
-    ("data_imports", "importbatch"),
-    # The role groups: sync_role_groups sets their permissions.
-    ("auth", "group"),
-]
+# Every model the admin shows view-only: all but accounts, as
+# kukgrade/test_writes_through_services.py holds. The role groups among them,
+# whose permissions sync_role_groups sets.
+VIEW_ONLY_MODELS = sorted(
+    (model._meta.app_label, model._meta.model_name)
+    for model, model_admin in admin.site._registry.items()
+    if isinstance(model_admin, ViewOnlyAdmin)
+)
+
+
+def test_the_admin_still_shows_grading_and_student_data_view_only() -> None:
+    assert {("gradings", "gradingsession"), ("students", "student")} <= set(
+        VIEW_ONLY_MODELS
+    )
 
 
 @pytest.mark.parametrize(("app_label", "model_name"), VIEW_ONLY_MODELS)
@@ -92,7 +91,6 @@ def test_grading_and_student_data_can_be_looked_at_but_not_changed_in_admin(
     model_name: str,
 ) -> None:
     from django.apps import apps
-    from django.contrib import admin
     from django.test import RequestFactory
 
     model = apps.get_model(app_label, model_name)

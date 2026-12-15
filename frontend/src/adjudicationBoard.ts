@@ -1,5 +1,6 @@
 import type {
   CandidateAssessment,
+  Choices,
   CandidateOutcome,
   CandidateOutcomeOutcome,
   GradingCandidateRoster,
@@ -47,8 +48,23 @@ export function without<T>(map: Record<number, T>, key: number): Record<number, 
   return next;
 }
 
-export function missingRequirements(decision: StagedDecision): boolean {
-  return decision.outcome === "CONDITIONAL" && !decision.conditionalRequirements.trim();
+/**
+ * Whether a decision of this outcome must say what is still required: the
+ * server's answer, per outcome. Until the outcomes have loaded the answer is
+ * no, and nothing can be recorded (see outcomesLoaded).
+ */
+export function requirementsRequired(outcomes: Choices["outcomes"], value: string | null | undefined): boolean {
+  if (!value) return false;
+  return outcomes.find((choice) => choice.value === value)?.requirements_required ?? false;
+}
+
+/** Recording waits for the outcomes, so no decision is sent before the server has said what it needs. */
+export function outcomesLoaded(outcomes: Choices["outcomes"]): boolean {
+  return outcomes.length > 0;
+}
+
+export function missingRequirements(outcomes: Choices["outcomes"], decision: StagedDecision): boolean {
+  return requirementsRequired(outcomes, decision.outcome) && !decision.conditionalRequirements.trim();
 }
 
 /** The board's rows: every candidate still in the session, open for decision once the server says so. */

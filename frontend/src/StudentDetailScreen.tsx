@@ -35,9 +35,10 @@ import { DbnStanding } from "./DbnStanding";
 import { CheckIcon, LockIcon } from "./Icons";
 import { Button } from "./Button";
 import { cx } from "./cx";
+import { didNotAttend, fromImport, fromKukGrade, hasLeft, knownToTheDay } from "./statusFacts";
 
 function formatGradingHistoryDate(item: GradingHistoryItem): string {
-  if (item.date_precision === "DAY" && item.date) {
+  if (knownToTheDay(item) && item.date) {
     return formatShortDate(item.date);
   }
   if (item.cycle_year && item.cycle_month) {
@@ -160,9 +161,6 @@ export function StudentDetailScreen() {
 
   const promotions = rankHistory?.promotions ?? [];
   const gradingHistoryItems = gradingHistoryQuery.data?.items ?? [];
-  // Left after five years inactive: everything is kept, and the record is
-  // closed until they are reinstated (the server refuses other changes).
-  const hasLeft = student.status === "LEFT";
 
   return (
     <section aria-labelledby="student-heading" className="page">
@@ -198,7 +196,7 @@ export function StudentDetailScreen() {
                 History
               </Link>
             )}
-            {hasLeft ? (
+            {student.can_be_reinstated && (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -208,7 +206,8 @@ export function StudentDetailScreen() {
               >
                 Reinstate student
               </Button>
-            ) : (
+            )}
+            {student.can_be_edited && (
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -223,7 +222,8 @@ export function StudentDetailScreen() {
         }
       />
 
-      {hasLeft && (
+      {/* Left after five years inactive: everything is kept. */}
+      {hasLeft(student) && (
         <Alert tone="info" title={`Left on ${formatLongDate(student.status_changed_at)}`}>
           This student was inactive for five years. Their details and gradings are kept. If they come back, reinstate
           them to make them active again.
@@ -297,7 +297,7 @@ export function StudentDetailScreen() {
                     key: "source",
                     header: "Source",
                     render: (item) =>
-                      item.source === "LEGACY" && currentUser?.can_reconcile_imported_history ? (
+                      fromImport(item) && currentUser?.can_reconcile_imported_history ? (
                         <Link {...badgeProps("neutral")} to={`/imports/history/${item.record_id}`}>
                           Historical · view record
                         </Link>
@@ -309,8 +309,8 @@ export function StudentDetailScreen() {
                           KukGrade · view assessment
                         </Link>
                       ) : (
-                        <Badge tone={item.source === "KUKGRADE" ? "info" : "neutral"}>
-                          {item.source === "KUKGRADE" ? "KukGrade" : "Historical"}
+                        <Badge tone={fromKukGrade(item) ? "info" : "neutral"}>
+                          {fromKukGrade(item) ? "KukGrade" : "Historical"}
                         </Badge>
                       ),
                   },
@@ -335,7 +335,7 @@ export function StudentDetailScreen() {
                     header: "Outcome",
                     render: (item) => (
                       <>
-                        <ResultBadge result={item.outcome} absent={item.attendance_status === "DID_NOT_ATTEND"}>
+                        <ResultBadge result={item.outcome} absent={didNotAttend(item)}>
                           {item.result_display}
                         </ResultBadge>
                         {item.syllabus_met_percent !== null ? (
@@ -452,7 +452,7 @@ export function StudentDetailScreen() {
                 </p>
               </div>
 
-              {!hasLeft && (
+              {student.can_be_edited && (
                 <Button
                   variant="secondary"
                   block
@@ -482,7 +482,7 @@ export function StudentDetailScreen() {
         </div>
       </div>
 
-      {isStatusModalOpen && hasLeft && (
+      {isStatusModalOpen && student.can_be_reinstated && (
         <ConfirmDialog
           title="Reinstate student"
           confirmLabel="Reinstate"
@@ -503,7 +503,7 @@ export function StudentDetailScreen() {
         </ConfirmDialog>
       )}
 
-      {isStatusModalOpen && !hasLeft && (
+      {isStatusModalOpen && student.can_be_edited && (
         <StudentStatusDialog
           error={statusError}
           name={student.full_name}

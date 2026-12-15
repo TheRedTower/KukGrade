@@ -608,6 +608,8 @@ describe("Add student screen (/students/new)", () => {
           readiness_percent: null,
           short_of_readiness: false,
           can_be_deleted: false,
+          can_be_edited: true,
+          can_be_reinstated: false,
           age_band: "AGE_18_AND_OVER",
           age_band_display: "18+",
           created_at: "2026-09-17T12:00:00Z",
@@ -855,6 +857,8 @@ describe("Student detail screen (/students/:id)", () => {
     readiness_percent: null,
     short_of_readiness: false,
     can_be_deleted: false,
+    can_be_edited: true,
+    can_be_reinstated: false,
     stripes_before: 0,
     can_set_stripes_before: false,
     age_band_display: "13-17",
@@ -1175,6 +1179,8 @@ describe("Student detail screen (/students/:id)", () => {
 
     expect(await screen.findByRole("heading", { name: "Change student status" })).toBeVisible();
     expect(screen.getByRole("radio", { name: /^Active/i })).toHaveFocus();
+    // Only what a person may set: the server marks Left as not settable.
+    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["ACTIVE", "INACTIVE"]);
 
     // Select Inactive option
     const inactiveRadio = screen.getByLabelText(/Inactive/i);
@@ -1582,6 +1588,8 @@ describe("Stripes before KukGrade", () => {
     readiness_percent: null,
     short_of_readiness: false,
     can_be_deleted: false,
+    can_be_edited: true,
+    can_be_reinstated: false,
     stripes_before: 1,
     can_set_stripes_before: true,
     age_band_display: "18+",

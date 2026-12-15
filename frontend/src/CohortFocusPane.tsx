@@ -1,7 +1,7 @@
 import type { Ref } from "react";
 
 import { Button } from "./Button";
-import { type BoardRow, type StagedDecision, missingRequirements } from "./adjudicationBoard";
+import { type BoardRow, type StagedDecision, missingRequirements, requirementsRequired } from "./adjudicationBoard";
 import { ResultBadge } from "./StatusBadge";
 import { ProposalRegister } from "./ProposalRegister";
 import { formatTime } from "./dates";
@@ -9,6 +9,7 @@ import { labelOf, useChoices } from "./choices";
 import { SealedAssessmentEvidence } from "./SealedAssessmentEvidence";
 import { CandidateRanks } from "./RankTransition";
 import { stickyAside } from "./stickyParts";
+import { outcomeFinal } from "./statusFacts";
 
 interface CohortFocusPaneProps {
   row: BoardRow;
@@ -17,6 +18,8 @@ interface CohortFocusPaneProps {
   decision: StagedDecision | undefined;
   canStage: boolean;
   recording: boolean;
+  /** False until the outcome list has loaded: nothing is recorded before then. */
+  outcomesReady: boolean;
   evidenceLoaded: boolean;
   headingRef: Ref<HTMLHeadingElement>;
   onUpdate: (outcomeId: number, patch: Partial<StagedDecision>) => void;
@@ -32,6 +35,7 @@ export function CohortFocusPane({
   decision,
   canStage,
   recording,
+  outcomesReady,
   evidenceLoaded,
   headingRef,
   onUpdate,
@@ -71,7 +75,7 @@ export function CohortFocusPane({
         )}
       </section>
 
-      {row.outcome?.status === "FINALISED" && (
+      {outcomeFinal(row.outcome) && (
         <section className="stack stack--2 cab-detail-section" aria-labelledby="cab-decision-title">
           <h3 id="cab-decision-title">Final decision</h3>
           <p>
@@ -89,7 +93,7 @@ export function CohortFocusPane({
       {decision && row.outcome && (
         <section className="stack stack--2 cab-detail-section" aria-labelledby="cab-staged-title">
           <h3 id="cab-staged-title">Staged: {labelOf(outcomes, decision.outcome)}</h3>
-          {decision.outcome === "CONDITIONAL" && (
+          {requirementsRequired(outcomes, decision.outcome) && (
             <label className="field field--sentence">
               <span>Re-test requirements (required)</span>
               <textarea
@@ -112,7 +116,7 @@ export function CohortFocusPane({
           <Button
             variant="secondary"
             className="cab-record-one"
-            disabled={recording || missingRequirements(decision) || !evidenceLoaded}
+            disabled={recording || !outcomesReady || missingRequirements(outcomes, decision) || !evidenceLoaded}
             onClick={() => onRecord([row.outcome!.id])}
           >
             Record decision for {row.candidate.student_first_name}

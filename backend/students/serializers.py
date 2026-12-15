@@ -6,6 +6,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from accounts.permissions import (
+    CHANGE_STUDENT_PERMISSION,
     CORRECT_RANK_PERMISSION,
     DELETE_STUDENT_PERMISSION,
     VIEW_OUTCOME_PERMISSION,
@@ -387,6 +388,19 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
         read_only=True,
         help_text="Their first and last name.",
     )
+    can_be_edited = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may change this student's details or status: "
+            "they may change students, and the student has not left (a Left "
+            "record is closed until reinstated)."
+        ),
+    )
+    can_be_reinstated = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the viewer may reinstate this student: they may change "
+            "students, and the student has left."
+        ),
+    )
     can_be_deleted = serializers.SerializerMethodField(
         help_text=(
             "Whether the viewer may delete this student: they may delete "
@@ -454,6 +468,8 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "short_of_readiness",
             "stripes_before",
             "can_set_stripes_before",
+            "can_be_edited",
+            "can_be_reinstated",
             "can_be_deleted",
             "age_band_display",
             "created_at",
@@ -467,6 +483,14 @@ class StudentSerializer(StripeFields, NextRankFields, ModelSerializer[Student]):
             "age_band_display",
             "created_at",
         )
+
+    def get_can_be_edited(self, obj: Student) -> bool:
+        user = self.context["request"].user
+        return user.has_perm(CHANGE_STUDENT_PERMISSION) and not obj.has_left
+
+    def get_can_be_reinstated(self, obj: Student) -> bool:
+        user = self.context["request"].user
+        return user.has_perm(CHANGE_STUDENT_PERMISSION) and obj.has_left
 
     def get_can_be_deleted(self, obj: Student) -> bool:
         user = self.context["request"].user

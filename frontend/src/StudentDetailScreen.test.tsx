@@ -57,6 +57,8 @@ const student = {
   readiness_percent: null,
   short_of_readiness: false,
   can_be_deleted: false,
+  can_be_edited: true,
+  can_be_reinstated: false,
   stripes_before: 0,
   can_set_stripes_before: false,
   age_band_display: "9-12",
@@ -191,6 +193,8 @@ describe("StudentDetailScreen delete action", () => {
       status_display: "Left",
       status_changed_at: "2026-11-07T10:00:00Z",
       can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: true,
     });
 
     renderScreen();
@@ -203,9 +207,35 @@ describe("StudentDetailScreen delete action", () => {
     expect(screen.getByRole("button", { name: "Reinstate student" })).toBeInTheDocument();
   });
 
+  it("offers neither edit nor reinstate when the server offers neither", async () => {
+    signInAsAdministrator();
+    mockGetStudent.mockResolvedValue({
+      ...student,
+      status: "LEFT",
+      status_display: "Left",
+      can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: false,
+    });
+
+    renderScreen();
+
+    expect(await screen.findByRole("heading", { name: student.full_name })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reinstate student" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit student" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change status" })).not.toBeInTheDocument();
+  });
+
   it("reinstates a student who has left once confirmed", async () => {
     signInAsAdministrator();
-    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
+    mockGetStudent.mockResolvedValue({
+      ...student,
+      status: "LEFT",
+      status_display: "Left",
+      can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: true,
+    });
     mockUpdateStudent.mockResolvedValue(student);
     const user = userEvent.setup();
 
@@ -220,7 +250,14 @@ describe("StudentDetailScreen delete action", () => {
 
   it("shows why a reinstatement was refused", async () => {
     signInAsAdministrator();
-    mockGetStudent.mockResolvedValue({ ...student, status: "LEFT", status_display: "Left", can_be_graded: false });
+    mockGetStudent.mockResolvedValue({
+      ...student,
+      status: "LEFT",
+      status_display: "Left",
+      can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: true,
+    });
     mockUpdateStudent.mockRejectedValue(new ApiError("Refused for a reason.", 400));
     const user = userEvent.setup();
 
@@ -265,6 +302,8 @@ describe("StudentDetailScreen grading readiness", () => {
       status: "LEFT",
       status_display: "Left",
       can_be_graded: false,
+      can_be_edited: false,
+      can_be_reinstated: true,
       next_rank: null,
       next_rank_name: null,
       stripes: null,

@@ -180,9 +180,14 @@ class Student(models.Model):
         return f"{self.first_name} {self.last_name}".strip()
 
     @property
+    def has_left(self) -> bool:
+        """Left: their record is closed, and the only change is reinstating them."""
+        return self.status == Student.Status.LEFT
+
+    @property
     def can_be_graded(self) -> bool:
         """Whether this student may be registered as a grading candidate."""
-        return self.status != Student.Status.LEFT
+        return not self.has_left
 
     @property
     def age_band(self) -> str:

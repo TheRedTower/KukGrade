@@ -14,6 +14,7 @@ from gradings.assessment_services import (
     update_candidate_assessment_item,
 )
 from gradings.models import (
+    CandidateAssessment,
     CandidateAssessmentItem,
     CandidateOutcome,
     GradingCandidate,
@@ -21,8 +22,13 @@ from gradings.models import (
 )
 from gradings.outcome_services import propose_for_candidate
 from gradings.testing import (
+    assessment,
     auth_client,
+    candidate,
+    client_for,
+    complete_assessment,
     finalised_outcome,
+    grading_session,
     locked_completed_candidate,
     master,
     user,
@@ -254,6 +260,52 @@ def test_the_api_serves_marks_open_to_each_viewer() -> None:
 
     assert for_instructor["marks_open"] is False
     assert for_master["marks_open"] is True
+
+
+def test_being_marked_is_served_only_while_open_and_in_progress() -> None:
+    instructor_client = auth_client("being-marked@example.com")
+    marking = assessment(
+        candidate=candidate(
+            session=grading_session(status=GradingSession.Status.OPEN),
+        ),
+        status=CandidateAssessment.Status.IN_PROGRESS,
+    )
+    built, _locked = locked_completed_candidate()
+    master_client = client_for(master("being-marked-master@example.com"))
+
+    [open_one] = results(
+        instructor_client.get(
+            f"/api/gradings/assessments/?session={marking.candidate.session_id}"
+        )
+    )
+    [locked_one] = results(
+        master_client.get(f"/api/gradings/assessments/?session={built.session_id}")
+    )
+
+    assert open_one["being_marked"] is True
+    # Completed in the open session: marks may still change, each with a reason.
+    complete_assessment(marking)
+    [completed_one] = results(
+        instructor_client.get(
+            f"/api/gradings/assessments/?session={marking.candidate.session_id}"
+        )
+    )
+    assert completed_one["being_marked"] is False
+    # Not started yet: nothing is being marked.
+    waiting = assessment(
+        candidate=candidate(
+            session=grading_session(status=GradingSession.Status.OPEN),
+        ),
+    )
+    [waiting_one] = results(
+        instructor_client.get(
+            f"/api/gradings/assessments/?session={waiting.candidate.session_id}"
+        )
+    )
+    assert waiting_one["being_marked"] is False
+    # The Master may still change marks after the lock, but every change says why.
+    assert locked_one["marks_open"] is True
+    assert locked_one["being_marked"] is False
 
 
 def test_the_api_lets_the_master_correct_and_refuses_everyone_else_after_the_lock() -> (

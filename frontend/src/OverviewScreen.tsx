@@ -25,6 +25,7 @@ import { ResponsiveTable } from "./ResponsiveTable";
 import { PageHeader } from "./PageHeader";
 import { SessionStatusBadge } from "./StatusBadge";
 import { Badge } from "./Badge";
+import { assessmentCompleted } from "./statusFacts";
 
 type FormattedActivityItem = {
   id: number;
@@ -110,7 +111,7 @@ export function OverviewScreen() {
   const attentionItems = useMemo(() => {
     return assessments.map((a) => {
       const base = `/gradings/${openSession?.id}/assessments/${a.candidate}`;
-      return a.status === "COMPLETED"
+      return assessmentCompleted(a)
         ? {
             id: a.id,
             candidate_student_name: a.candidate_student_name,

@@ -52,6 +52,19 @@ def _of(name: str, choices: type[models.TextChoices]) -> type[ChoiceSerializer]:
 class StudentStatusChoiceSerializer(ChoiceSerializer):
     value = serializers.ChoiceField(choices=StudentStatus.choices)
     description = serializers.CharField(help_text="What the status means.")
+    settable = serializers.BooleanField(
+        help_text=(
+            "Whether a person may set it. Left is never chosen: the app sets "
+            "it after years inactive."
+        ),
+    )
+
+
+class OutcomeChoiceSerializer(ChoiceSerializer):
+    value = serializers.ChoiceField(choices=GradingOutcome.choices)
+    requirements_required = serializers.BooleanField(
+        help_text="Whether a decision of this outcome must say what is still required.",
+    )
 
 
 class AuthorityChoiceSerializer(ChoiceSerializer):
@@ -112,7 +125,7 @@ class ChoicesSerializer(serializers.Serializer):
             "the order the controls offer."
         ),
     )
-    outcomes = _of("Outcome", GradingOutcome)(
+    outcomes = OutcomeChoiceSerializer(
         many=True,
         help_text="The grading outcomes, in the order the outcome controls offer them.",
     )
@@ -152,7 +165,11 @@ def choices(_request: Request) -> Response:
             {
                 "session_statuses": _listed(GradingSessionStatus),
                 "student_statuses": [
-                    {**choice, "description": STUDENT_STATUS_MEANINGS[choice["value"]]}
+                    {
+                        **choice,
+                        "description": STUDENT_STATUS_MEANINGS[choice["value"]],
+                        "settable": choice["value"] != StudentStatus.LEFT,
+                    }
                     for choice in _listed(StudentStatus)
                 ],
                 "candidate_progress": _listed(CandidateProgress),
@@ -172,7 +189,14 @@ def choices(_request: Request) -> Response:
                     }
                     for choice in _listed(LegacyNotAStudentReason)
                 ],
-                "outcomes": _listed(GradingOutcome),
+                "outcomes": [
+                    {
+                        **choice,
+                        "requirements_required": choice["value"]
+                        == GradingOutcome.CONDITIONAL,
+                    }
+                    for choice in _listed(GradingOutcome)
+                ],
                 "import_kinds": _listed(ImportBatch.Kind),
                 "finished_import_statuses": finished,
                 "import_row_outcomes": _listed(ImportRowOutcome),

@@ -13,6 +13,7 @@ from accounts.permissions import AUTHORITY_PERMISSIONS
 from data_imports.models import ImportBatch, ImportRowOutcome
 from gradings.models import (
     CandidateProgress,
+    GradingOutcome,
     GradingSessionStatus,
     ItemResult,
 )
@@ -197,3 +198,14 @@ def test_every_authority_is_held_to_its_served_roles(
         "This user holds the authority to override locked sessions, so cannot "
         "take the Administrator role. Revoke that authority first.",
     ]
+
+
+def test_choices_say_what_is_set_by_hand_and_what_needs_requirements() -> None:
+    served = _served()
+
+    assert {c["value"]: c["settable"] for c in served["student_statuses"]} == {
+        value: value != StudentStatus.LEFT for value in StudentStatus.values
+    }
+    assert {c["value"]: c["requirements_required"] for c in served["outcomes"]} == {
+        value: value == GradingOutcome.CONDITIONAL for value in GradingOutcome.values
+    }

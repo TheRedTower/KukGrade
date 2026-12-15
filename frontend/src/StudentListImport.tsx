@@ -7,6 +7,7 @@ import { RosterChecks, RosterFile, RosterRow, RosterRows, RosterSave } from "./I
 import { ImportStepBar } from "./ImportStepBar";
 import { importKinds } from "./importKinds";
 import { PageHeader } from "./PageHeader";
+import { columnsToMatch } from "./statusFacts";
 
 /** Where a student list can stand before it is saved, as its address names it. */
 type RosterStep = "file" | "checks" | "match" | "row" | "rows" | "save";
@@ -35,7 +36,7 @@ export function StudentListImport({ batch }: { batch: DataImportBatch }) {
   const navigate = useNavigate();
   const location = useLocation();
   const asked = params.get("step") as RosterStep | null;
-  const step: RosterStep = asked && STEPS.includes(asked) ? asked : batch.next_step === "MATCH" ? "file" : "checks";
+  const step: RosterStep = asked && STEPS.includes(asked) ? asked : columnsToMatch(batch) ? "file" : "checks";
   const go = useCallback(
     (next: RosterStep, extra: Record<string, string> = {}, replace = false) =>
       navigate({ search: `?${new URLSearchParams({ step: next, ...extra }).toString()}` }, { replace }),

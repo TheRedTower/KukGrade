@@ -13,6 +13,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from accounts.testing import grant_permission
 from audit.models import AuditAction, AuditEvent
 from data_imports.testing import legacy_record
 from gradings.legacy_person_services import link_person
@@ -26,8 +27,10 @@ from gradings.models import (
 from gradings.services import apply_candidate_update
 from gradings.testing import (
     candidate,
+    client_for,
     grading_session,
     locked_completed_candidate,
+    staff,
     student,
     user,
 )
@@ -321,3 +324,39 @@ def test_the_list_shows_a_student_who_left_as_they_were() -> None:
     assert [(row["full_name"], row["age_band"]) for row in rows] == [
         (subject.full_name, subject.age_band),
     ]
+
+
+# --- what the record screen is told ------------------------------------------
+
+
+def _record_for(subject: Student, reader: User) -> dict[str, object]:
+    body: dict[str, object] = (
+        client_for(reader).get(f"/api/students/{subject.pk}/").json()
+    )
+    return body
+
+
+def test_a_left_student_can_be_reinstated_not_edited() -> None:
+    gone = leave(student(first_name="Ola", last_name="Berg"))
+    served = _record_for(gone, staff("reinstater@example.com"))
+
+    assert served["can_be_reinstated"] is True
+    assert served["can_be_edited"] is False
+
+
+def test_an_active_student_can_be_edited_not_reinstated() -> None:
+    here = student(first_name="Ola", last_name="Lund")
+    served = _record_for(here, staff("editor@example.com"))
+
+    assert served["can_be_edited"] is True
+    assert served["can_be_reinstated"] is False
+
+
+def test_without_change_permission_neither_is_offered() -> None:
+    reader = staff("reader@example.com")
+    reader.groups.clear()
+    reader = grant_permission(reader, "students.view_student")
+    for subject in (student(first_name="Ida"), leave(student(first_name="Ivo"))):
+        served = _record_for(subject, reader)
+        assert served["can_be_edited"] is False
+        assert served["can_be_reinstated"] is False

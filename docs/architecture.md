@@ -155,7 +155,11 @@ an `ApiError`. Tests stand in for the server with `stubFetch` (`appTestSupport.t
 `frontend/src/queryKeys.ts` names every
 query and mutation the app keeps (`keys`; a lint rule refuses a key written anywhere else)
 and says what to read again after the changes several screens make (`refresh`), so a screen
-that changes data and one that shows it agree. `frontend/src/queries.ts` says how long
+that changes data and one that shows it agree. A screen never works out a rule from a
+status: the server serves it (`can_*`, `marks_open`, `being_marked`), and what a status
+means for display (is this item met, is this decision final) is a named helper in
+`frontend/src/statusFacts.ts`; a lint rule refuses a status compared with its value
+anywhere but there and the badge and label modules. `frontend/src/queries.ts` says how long
 reference data is kept: ranks, age bands, the choices and the About pages are read once a
 visit, the site settings every five minutes, and records again on every visit. Every screen
 is in the one bundle; only the About documents' Markdown reader is loaded on its own.

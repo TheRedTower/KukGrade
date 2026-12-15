@@ -482,9 +482,9 @@ def update_student(
         or stripes_before is not None,
     )
     locked = lock_student(student.pk)
-    if status == Student.Status.LEFT and locked.status != Student.Status.LEFT:
+    if status == Student.Status.LEFT and not locked.has_left:
         raise ValidationError({"status": [LEFT_ONLY_AFTER_YEARS_MESSAGE]})
-    if locked.status == Student.Status.LEFT and status in (None, Student.Status.LEFT):
+    if locked.has_left and status in (None, Student.Status.LEFT):
         # Checked on the locked row: their record is closed, so the only
         # change is reinstating them.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})

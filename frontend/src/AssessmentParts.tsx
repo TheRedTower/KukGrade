@@ -12,6 +12,7 @@ import { Meter } from "./Meter";
 import { RequirementBadge } from "./StatusBadge";
 import { cx } from "./cx";
 import { buttonClass } from "./buttonClass";
+import { isMarked, isMet, isNotMet } from "./statusFacts";
 
 /**
  * Sticky band header. It carries the category's own progress: the instructor
@@ -136,7 +137,7 @@ export function AssessmentItemRow({
     }
   }, [isAsking]);
 
-  const isScored = item.result === "MET" || item.result === "NOT_MET";
+  const isScored = isMarked(item);
   const attribution = item.assessor_name
     ? `${item.assessor_name}${item.assessed_at ? ` · ${formatTime(item.assessed_at)}` : ""}`
     : "";
@@ -254,14 +255,11 @@ export function AssessmentItemRow({
           <div role="group" aria-label={`Result for ${item.item_name}`} className="caw-verdicts">
             <button
               type="button"
-              className={buttonClass(
-                {},
-                cx("caw-verdict caw-verdict-met", item.result === "MET" && "caw-verdict-active"),
-              )}
+              className={buttonClass({}, cx("caw-verdict caw-verdict-met", isMet(item) && "caw-verdict-active"))}
               disabled={!canEdit}
               onClick={() => choose("MET")}
-              aria-pressed={item.result === "MET"}
-              data-tone={item.result === "MET" ? "success" : undefined}
+              aria-pressed={isMet(item)}
+              data-tone={isMet(item) ? "success" : undefined}
               data-testid={`btn-met-${item.id}`}
               ref={metButtonRef}
             >
@@ -270,14 +268,11 @@ export function AssessmentItemRow({
             </button>
             <button
               type="button"
-              className={buttonClass(
-                {},
-                cx("caw-verdict caw-verdict-not-met", item.result === "NOT_MET" && "caw-verdict-active"),
-              )}
+              className={buttonClass({}, cx("caw-verdict caw-verdict-not-met", isNotMet(item) && "caw-verdict-active"))}
               disabled={!canEdit}
               onClick={() => choose("NOT_MET")}
-              aria-pressed={item.result === "NOT_MET"}
-              data-tone={item.result === "NOT_MET" ? "danger" : undefined}
+              aria-pressed={isNotMet(item)}
+              data-tone={isNotMet(item) ? "danger" : undefined}
               data-testid={`btn-not-met-${item.id}`}
             >
               <CrossIcon size={17} />

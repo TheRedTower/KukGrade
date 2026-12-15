@@ -158,7 +158,7 @@ Every spec answers each question in writing before code, or says "not affected" 
 Every review round answers each item with findings at `file:line`, or "none: looked at" followed by the paths it read. A round that cannot say where it looked is not clean. Rounds repeat until one finds nothing but wording nits (fix those or list them in the pull request); an agent runs the last at high effort or on a stronger model.
 
 1. **Every path.** Does each rule the change touches hold on every path that makes the same change (see [A rule covers every path](#conventions))? `make check` proves two parts: every write goes through a service (`kukgrade/test_writes_through_services.py`), and every service that writes is called in each closed state, or listed with why it is outside them (`gradings/test_closed_states.py`), so a new service joins that matrix.
-2. **Screens ask the server.** Does any screen work out a rule the server owns instead of reading its field (see [Conventions](#conventions))?
+2. **Screens ask the server.** Does any screen work out a rule the server owns instead of reading its field (see [Conventions](#conventions))? `make check` fails on a screen comparing a served status field it knows by name (status, result, outcome and the rest listed there) with its value: a rule is a served field, and a display fact is a helper in `frontend/src/statusFacts.ts` (the lint rule in `frontend/eslint.config.js`, proved by `frontend/src/lintGuards.test.ts`).
 3. **Said once.** Is any rule, choice value or message written in more than one place? `make check` fails on a choice value written out away from its class, or an error message written twice (`kukgrade/test_choices_named_once.py`).
 4. **Least permission.** Does each new action and screen grant the least it needs, with a permission test?
 5. **Docs are true.** Is every promise the change adds or touches in `features.md` or `privacy.md` true in the code, with its test (see [Conventions](#conventions))?
@@ -169,7 +169,7 @@ Every review round answers each item with findings at `file:line`, or "none: loo
 10. **Audit.** Does every change record its audit event in the same transaction, holding only [what an event may hold](privacy.md#what-an-event-holds)?
 11. **History.** Do existing rows, and databases that ran earlier migrations, still work? Does anything kept as final change (see [Principles](architecture.md#principles))?
 12. **Layout.** Does every changed screen hold at iPad mini and phone width, in light, dark and system theme?
-13. **Copy.** Does every changed screen show plain words: no internal codes or enum values, raw errors or "Failed to"? WKSA IDs and the rank and title abbreviations in [the syllabus](features.md#the-syllabus) (DBN, JKN and the rest) stay.
+13. **Copy.** Does every changed screen show plain words: no internal codes or enum values, raw errors or "Failed to"? `make check` fails on "Failed to", three dots for an ellipsis, a code in a screen's text, and a status placed straight into a screen as its code rather than its `_display` label. WKSA IDs and the rank and title abbreviations in [the syllabus](features.md#the-syllabus) (DBN, JKN and the rest) stay.
 14. **Load.** Does any list or import add a query per row, or run unbounded?
 15. **Decided silently.** Did the code make a decision the spec did not? Raise it with the owner.
 

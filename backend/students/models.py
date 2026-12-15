@@ -18,6 +18,9 @@ STUDENT_LEFT_MESSAGE = (
 
 # How long a student stays Inactive before they become Left (owner, 2026-12-09).
 YEARS_INACTIVE_BEFORE_LEFT = 5
+LEFT_ONLY_AFTER_YEARS_MESSAGE = (
+    f"A student becomes Left only after {YEARS_INACTIVE_BEFORE_LEFT} years inactive."
+)
 
 
 # A promotion or a DBN grading with its final decision fixed the rank.
@@ -157,10 +160,7 @@ class Student(models.Model):
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
         if self.status == Student.Status.LEFT and self._state.adding:
-            errors["status"] = [
-                "A student becomes Left only after "
-                f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
-            ]
+            errors["status"] = [LEFT_ONLY_AFTER_YEARS_MESSAGE]
         if not self.first_name:
             errors["first_name"] = ["First name is required."]
         if not self.last_name:

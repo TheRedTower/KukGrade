@@ -38,11 +38,9 @@ from gradings.testing import (
     user,
 )
 from kukgrade import kept
-from kukgrade.testing import arrange
+from kukgrade.testing import app_modules, arrange, relative
 
 pytestmark = pytest.mark.django_db
-
-BACKEND = Path(__file__).resolve().parent.parent
 
 # Where a kept record may be changed or removed on purpose, and why.
 ALLOWED = {
@@ -53,17 +51,6 @@ ALLOWED = {
     "gradings/services.py": "a deleted session's proposals",
 }
 BYPASSES = {"bypass_update", "bypass_delete", "bypassing"}
-
-
-def _app_modules() -> Iterator[Path]:
-    for path in BACKEND.rglob("*.py"):
-        relative = path.relative_to(BACKEND)
-        parts = relative.parts
-        if parts[0] in {".venv", "node_modules"} or "migrations" in parts:
-            continue
-        if path.name.startswith("test") or path.name in {"testing.py", "conftest.py"}:
-            continue
-        yield path
 
 
 # SQL that turns triggers off, written out instead of through kept.
@@ -126,13 +113,13 @@ def _calls(path: Path) -> Iterator[str]:
 
 def test_only_the_allowed_modules_pass_the_kept_records_guard() -> None:
     found: dict[str, set[str]] = {}
-    for path in _app_modules():
-        relative = path.relative_to(BACKEND).as_posix()
-        if relative == "kukgrade/kept.py":
+    for path in app_modules():
+        where = relative(path)
+        if where == "kukgrade/kept.py":
             continue
         calls = set(_calls(path))
         if calls:
-            found[relative] = calls
+            found[where] = calls
 
     assert set(found) == set(ALLOWED), found
     # The base QuerySet's update and delete and pgtrigger's ignore pass the

@@ -157,9 +157,9 @@ Every spec answers each question in writing before code, or says "not affected" 
 
 Every review round answers each item with findings at `file:line`, or "none: looked at" followed by the paths it read. A round that cannot say where it looked is not clean. Rounds repeat until one finds nothing but wording nits (fix those or list them in the pull request); an agent runs the last at high effort or on a stronger model.
 
-1. **Every path.** Does each rule the change touches hold on every path that makes the same change (see [A rule covers every path](#conventions))?
+1. **Every path.** Does each rule the change touches hold on every path that makes the same change (see [A rule covers every path](#conventions))? `make check` proves two parts: every write goes through a service (`kukgrade/test_writes_through_services.py`), and every service that writes is called in each closed state, or listed with why it is outside them (`gradings/test_closed_states.py`), so a new service joins that matrix.
 2. **Screens ask the server.** Does any screen work out a rule the server owns instead of reading its field (see [Conventions](#conventions))?
-3. **Said once.** Is any rule, choice value or message written in more than one place?
+3. **Said once.** Is any rule, choice value or message written in more than one place? `make check` fails on a choice value written out away from its class, or an error message written twice (`kukgrade/test_choices_named_once.py`).
 4. **Least permission.** Does each new action and screen grant the least it needs, with a permission test?
 5. **Docs are true.** Is every promise the change adds or touches in `features.md` or `privacy.md` true in the code, with its test (see [Conventions](#conventions))?
 6. **Nothing left behind.** Is anything the change made unused still there: code, tests, mocks, CSS, doc mentions?

@@ -69,7 +69,12 @@ what it checked to the service with the acting user, so a change is validated an
 audited the same way every time. Every viewset is a `KukGradeViewSet`
 (`kukgrade/viewsets.py`): no PUT, so an edit is a PATCH of what changes; a delete goes
 through the app's own delete service; and every bulk action has one shape (`run_bulk`). The Django admin does not write grading or student
-data at all: it shows it, and recovers accounts.
+data at all: it shows it, and recovers accounts. `kukgrade/test_writes_through_services.py`
+checks all of this by reading the code: a write it finds anywhere else, an admin page that
+can change a record, or an API write left to DRF fails the build, unless it is listed there
+with its reason. `gradings/test_closed_states.py` calls each service that writes in every
+closed state of what it writes (a locked, decided, completed or archived grading; a Left or
+deleted student).
 
 **Models refuse the worst mistakes themselves.** Deletion rules, and the immutability of
 finalised outcomes, promotions, audit events and imported source text, are enforced in the

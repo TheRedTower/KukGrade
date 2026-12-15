@@ -1,5 +1,5 @@
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 // The tests run from the frontend folder, where eslint.config.js is.
 const eslint = new ESLint({ cwd: process.cwd() });
@@ -12,6 +12,9 @@ async function flagged(code: string, file = SCREEN): Promise<string[]> {
   if (broken) throw new Error(broken.message);
   return result.messages.map((m) => m.message);
 }
+
+// The first typed lint builds the TypeScript program, which takes longer than one test is given.
+beforeAll(() => flagged("export {};"), 60_000);
 
 const ASK = "A rule is a served field (can_*); a display fact is a helper in src/statusFacts.ts.";
 const DISPLAY = "Show the *_display label, not the code.";

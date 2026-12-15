@@ -13,6 +13,7 @@ import { ResponsiveTable } from "./ResponsiveTable";
 import { StudentStatusBadge } from "./StatusBadge";
 import { counted } from "./plural";
 import { ExternalLink } from "./ExternalLink";
+import { registeredHere } from "./statusFacts";
 
 /** A student the registration refused, with why, as the resolver lists them. */
 export interface FlaggedCandidateItem {
@@ -114,7 +115,7 @@ export function CohortResolver({
                 item.registered ? (
                   <Badge tone="neutral">
                     {/* One grading at a time: held by another grading, not this one. */}
-                    {item.registered === "THIS_SESSION" ? "No retry needed" : "Registered for another grading"}
+                    {registeredHere(item.registered) ? "No retry needed" : "Registered for another grading"}
                   </Badge>
                 ) : (
                   <StudentStatusBadge status={item.student.status} label={item.student.status_display} />

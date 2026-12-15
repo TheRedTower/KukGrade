@@ -9,6 +9,7 @@ import { ExclusionButton } from "./ImportReviewParts";
 import type { Exclusion } from "./importReviewRows";
 import { useChoices } from "./choices";
 import { cx } from "./cx";
+import { rowNeedsReview } from "./statusFacts";
 
 /**
  * One roster row's fields, each fixable: a fix is saved and the row checked
@@ -51,7 +52,7 @@ export function RosterRowEditor({
           </p>
           {row.issues.length ? <p className="ix-why error-text">{row.issues.join(" ")}</p> : null}
         </div>
-        {row.outcome === "REVIEW_REQUIRED" ? (
+        {rowNeedsReview(row) ? (
           <Button
             aria-label={`Leave this row out, row ${row.row_number}`}
             variant="ghost"

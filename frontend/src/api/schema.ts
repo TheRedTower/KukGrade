@@ -2180,6 +2180,8 @@ export interface components {
             readonly overall: components["schemas"]["AssessmentSummaryCounts"];
             /** @description Whether the viewer may change this assessment's marks, or comment on its items, now: while the session is open, or once it is locked and the viewer is the authorised Master and the candidate's final decision is not yet recorded. */
             readonly marks_open: boolean;
+            /** @description Whether the candidate is being marked by the viewer now: the session open, the assessment in progress, and marks_open. Only then can a change go without a reason, and only on an item whose reason_required is false. */
+            readonly being_marked: boolean;
             /** @description Whether the assessment can be started now: not started, its candidate not withdrawn, and the session open. */
             readonly can_start: boolean;
             /** @description Why a not-started assessment cannot be started now, as a sentence to show; null when it can be started, or already has been. */
@@ -3490,6 +3492,8 @@ export interface components {
         OutcomeChoice: {
             value: components["schemas"]["CandidateOutcomeOutcomeEnum"];
             label: string;
+            /** @description Whether a decision of this outcome must say what is still required. */
+            requirements_required: boolean;
         };
         OutcomeProposal: {
             readonly id: number;
@@ -4122,6 +4126,10 @@ export interface components {
             stripes_before?: number | null;
             /** @description Whether the viewer may change stripes_before now: they may set it, the student is DBN, and no grading they took as DBN has its final decision yet. */
             readonly can_set_stripes_before: boolean;
+            /** @description Whether the viewer may change this student's details or status: they may change students, and the student has not left (a Left record is closed until reinstated). */
+            readonly can_be_edited: boolean;
+            /** @description Whether the viewer may reinstate this student: they may change students, and the student has left. */
+            readonly can_be_reinstated: boolean;
             /** @description Whether the viewer may delete this student: they may delete students, and nothing is recorded for the student (no grading, promotion or imported record). */
             readonly can_be_deleted: boolean;
             readonly age_band_display: string;
@@ -4227,6 +4235,8 @@ export interface components {
             label: string;
             /** @description What the status means. */
             description: string;
+            /** @description Whether a person may set it. Left is never chosen: the app sets it after years inactive. */
+            settable: boolean;
         };
         /**
          * @description * `ACTIVE` - Active

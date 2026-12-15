@@ -12,6 +12,7 @@ import { recordStatus, useIdParam } from "./recordStatus";
 import "./Imports.css";
 import { buttonClass } from "./buttonClass";
 import { keys } from "./queryKeys";
+import { importExpired, importOpen, importSaved, isPastGradings } from "./statusFacts";
 
 /** One import, opened at the step it is up to - so it survives a reload. */
 export function ImportScreen() {
@@ -41,9 +42,9 @@ export function ImportScreen() {
   }
 
   const loaded = batch.data;
-  if (loaded.status === "COMMITTED") return <ImportResults batch={loaded} />;
+  if (importSaved(loaded)) return <ImportResults batch={loaded} />;
 
-  if (loaded.status !== "UPLOADED") {
+  if (!importOpen(loaded)) {
     return (
       <section aria-labelledby="ix-closed-title" className="page">
         <PageHeader
@@ -52,7 +53,7 @@ export function ImportScreen() {
           titleId="ix-closed-title"
           tag={<Badge tone="neutral">{loaded.status_display}</Badge>}
           subtitle={
-            loaded.status === "EXPIRED"
+            importExpired(loaded)
               ? "This import was not finished in time, so it was cleared. Nothing was saved."
               : "This import was cancelled. Nothing was saved."
           }
@@ -65,6 +66,6 @@ export function ImportScreen() {
   }
 
   // Each kind runs through steps of its own, each in the address.
-  if (loaded.kind === "LEGACY_GRADINGS") return <PastGradingsImport batch={loaded} />;
+  if (isPastGradings(loaded)) return <PastGradingsImport batch={loaded} />;
   return <StudentListImport batch={loaded} />;
 }

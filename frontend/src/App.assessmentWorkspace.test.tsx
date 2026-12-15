@@ -102,6 +102,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     generated_by_name: "KSN Casey Lane",
     overall: assessmentSummaryFor([]).overall,
     marks_open: true,
+    being_marked: true,
     can_start: false,
     start_blocked_by: null,
     can_delete: false,
@@ -749,6 +750,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         status_display: "Completed",
         completed_at: "2026-09-18T11:30:00Z",
         marks_open: false,
+        being_marked: false,
         can_start: false,
         start_blocked_by: null,
       };
@@ -799,6 +801,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         status_display: "Completed",
         completed_at: "2026-09-18T11:30:00Z",
         marks_open: false,
+        being_marked: false,
         can_start: false,
         start_blocked_by: null,
       };
@@ -1879,7 +1882,12 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
   it("asks why for a quick second change once the assessment is completed", async () => {
     // Completed, so a first mark needs no reason but every later change does,
     // even before the first mark's answer has come back.
-    const completed = { ...mockAssessment, status: "COMPLETED" as const, status_display: "Completed" };
+    const completed = {
+      ...mockAssessment,
+      status: "COMPLETED" as const,
+      status_display: "Completed",
+      being_marked: false,
+    };
     const server = scoringServer([mockItem1, mockItem2, unmarked(mockItem3)], false, {}, completed);
     stubFetch(server.fetchMock);
     const user = userEvent.setup();
@@ -2145,7 +2153,12 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
     });
 
     it("lets a completed assessment's mark be corrected with a reason", async () => {
-      const completed = { ...mockAssessment, status: "COMPLETED" as const, status_display: "Completed" };
+      const completed = {
+        ...mockAssessment,
+        status: "COMPLETED" as const,
+        status_display: "Completed",
+        being_marked: false,
+      };
       const patches: Record<string, unknown>[] = [];
       stubFetch(
         vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -2193,6 +2206,7 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
         status: "COMPLETED" as const,
         status_display: "Completed",
         marks_open: marksOpen,
+        being_marked: false,
         can_start: false,
         start_blocked_by: null,
       };
@@ -2647,7 +2661,12 @@ describe("Candidate Assessment Workspace Screen (/gradings/:sessionId/assessment
   // reopening), but never emptied: a required item cannot be cleared, which is
   // the affordance that would erase attribution. Comments stay open too.
   it("lets a completed assessment's marks be corrected but not cleared, and still lets people comment", async () => {
-    const completed = { ...mockAssessment, status: "COMPLETED" as const, status_display: "Completed" };
+    const completed = {
+      ...mockAssessment,
+      status: "COMPLETED" as const,
+      status_display: "Completed",
+      being_marked: false,
+    };
 
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);

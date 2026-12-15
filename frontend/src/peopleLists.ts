@@ -1,5 +1,6 @@
 import type { getHistoricalPeople, getHistoricalPeopleSummary, HistoricalPerson } from "./api";
 import { useUrlFilters } from "./useUrlFilters";
+import { personLater, personLinked, personNotAStudent } from "./statusFacts";
 
 type Summary = Awaited<ReturnType<typeof getHistoricalPeopleSummary>>;
 type ListQuery = NonNullable<Parameters<typeof getHistoricalPeople>[0]>;
@@ -99,9 +100,9 @@ export function peoplePath(where: PeoplePlace) {
 
 /** Who a person is, or may be, in a few words. */
 export function whoTheyMayBe(person: HistoricalPerson): string {
-  if (person.state === "LINKED") return `Linked to ${person.student_name ?? "a student"}`;
-  if (person.state === "NOT_A_STUDENT") return `Not a current student: ${person.not_a_student_reason_display}`;
-  if (person.state === "LATER") return "Left for later";
+  if (personLinked(person)) return `Linked to ${person.student_name ?? "a student"}`;
+  if (personNotAStudent(person)) return `Not a current student: ${person.not_a_student_reason_display}`;
+  if (personLater(person)) return "Left for later";
   const [best] = person.candidates;
   if (!best) return "No student found";
   return person.suggestion === "clear" ? `Suggested: ${best.full_name}` : `Could be ${best.full_name} or another`;

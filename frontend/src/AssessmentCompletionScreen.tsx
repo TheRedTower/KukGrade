@@ -51,6 +51,7 @@ import { cx } from "./cx";
 import { stickyAside } from "./stickyParts";
 import { usePageLabel } from "./pageTrail";
 import { PageHeader } from "./PageHeader";
+import { assessmentCompleted } from "./statusFacts";
 
 export function AssessmentCompletionScreen() {
   const sessionId = useIdParam("sessionId");
@@ -127,7 +128,7 @@ export function AssessmentCompletionScreen() {
     );
   }
 
-  const isSealed = assessment?.status === "COMPLETED";
+  const isSealed = assessmentCompleted(assessment);
 
   // Reachable by typed URL before the assessment is ready for review. The
   // scoring screen only links here once every required item is assessed, so

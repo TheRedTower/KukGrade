@@ -132,6 +132,7 @@ function assessment(id: number, candidateId: number, overall: CandidateAssessmen
     generated_by_name: "PKJN Mia Master",
     overall,
     marks_open: true,
+    being_marked: false,
     can_start: false,
     start_blocked_by: null,
     can_delete: false,

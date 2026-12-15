@@ -11,6 +11,7 @@ import type {
 import { Badge } from "./Badge";
 import { type BadgeTone, outcomeTone } from "./badgeClass";
 import { CheckIcon, CrossIcon, LockIcon, WarningIcon, XCircleIcon } from "./Icons";
+import { assessmentCompleted, assessmentInProgress, outcomeFinal } from "./statusFacts";
 
 /**
  * A grading session's status. The one way to show it: its colour and mark come
@@ -68,13 +69,13 @@ export function StudentStatusBadge({ status, label }: { status?: StudentStatus; 
 export function AssessmentBadge({ assessment }: { assessment?: CandidateAssessment }) {
   if (!assessment) return <Badge tone="neutral">Not prepared</Badge>;
   const label = assessment.status_display;
-  if (assessment.status === "COMPLETED")
+  if (assessmentCompleted(assessment))
     return (
       <Badge tone="success" icon={<CheckIcon size={12} />}>
         {label}
       </Badge>
     );
-  if (assessment.status === "IN_PROGRESS")
+  if (assessmentInProgress(assessment))
     return (
       <Badge tone="info" dot>
         {label}
@@ -126,7 +127,7 @@ export function DisagreeBadge({ children = "Instructors disagree" }: { children?
  */
 export function OutcomeBadge({ outcome }: { outcome?: CandidateOutcome | null }) {
   if (!outcome) return <Badge tone="neutral">Not proposed</Badge>;
-  const finalised = outcome.status === "FINALISED";
+  const finalised = outcomeFinal(outcome);
   // The most senior proposal: the first the server lists.
   const lead = outcome.proposals[0];
   const result = finalised ? outcome.final_outcome : (lead?.proposed_outcome ?? null);

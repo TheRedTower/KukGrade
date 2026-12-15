@@ -18,6 +18,7 @@ from gradings.assessment_services import (
     assessment_marks_open,
     assessment_preparation_blocker,
     assessment_start_blocker,
+    being_marked,
     comment_can_be_edited,
     item_change_needs_reason,
     item_mark_can_be_cleared,
@@ -577,6 +578,7 @@ class CandidateAssessmentSerializer(ModelSerializer):
             "notes",
             "overall",
             "marks_open",
+            "being_marked",
             "can_start",
             "start_blocked_by",
             "can_delete",
@@ -592,12 +594,24 @@ class CandidateAssessmentSerializer(ModelSerializer):
             "completed_at",
         )
 
+    being_marked = serializers.SerializerMethodField(
+        help_text=(
+            "Whether the candidate is being marked by the viewer now: the "
+            "session open, the assessment in progress, and marks_open. Only "
+            "then can a change go without a reason, and only on an item whose "
+            "reason_required is false."
+        ),
+    )
+
     @extend_schema_field(AssessmentSummaryCountsSerializer)
     def get_overall(self, obj: CandidateAssessment) -> OverallAssessmentSummary:
         return assessment_overall(obj)
 
     def get_marks_open(self, obj: CandidateAssessment) -> bool:
         return assessment_marks_open(obj, self.context["request"].user)
+
+    def get_being_marked(self, obj: CandidateAssessment) -> bool:
+        return being_marked(obj, self.context["request"].user)
 
     def get_can_start(self, obj: CandidateAssessment) -> bool:
         return assessment_can_start(obj)

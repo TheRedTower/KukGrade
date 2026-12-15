@@ -1,5 +1,6 @@
 import type { DataImportBatch, DataImportKind, DataImportRow } from "./api";
 import { agreeing, counted } from "./plural";
+import { columnsToMatch } from "./statusFacts";
 
 // Everything that differs between the kinds of import, in one place, so a
 // screen asks the kind rather than testing which one it is, and a new kind
@@ -106,7 +107,7 @@ export const importKinds: Record<DataImportKind, ImportKind> = {
     fileCounts: (batch) => `${batch.row_counts.total} rows`,
     unfinished: (batch) => {
       const counts = batch.row_counts;
-      if (batch.next_step === "MATCH") return `${counted(counts.total, "row", "rows")} read · columns still to match`;
+      if (columnsToMatch(batch)) return `${counted(counts.total, "row", "rows")} read · columns still to match`;
       return [
         `${counts.ready} ready`,
         counts.review_required ? `${counts.review_required} need attention` : null,

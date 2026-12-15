@@ -577,7 +577,7 @@ def assessment_marks_open(assessment: CandidateAssessment, actor: User) -> bool:
     return True
 
 
-def _being_marked(assessment: CandidateAssessment, actor: User) -> bool:
+def being_marked(assessment: CandidateAssessment, actor: User) -> bool:
     """The candidate is being marked: the session open, the assessment in
     progress, and `actor` may write to it now (the writes' own check, so a
     withdrawn candidate is not offered). The window for a quiet change and for
@@ -609,7 +609,7 @@ def quiet_change_allowed(
     its log) has needed a reason, and the item is unmarked or its mark is
     `actor`'s. How such a change is kept and shown: AssessmentItemResultChange."""
     return (
-        _being_marked(item.assessment, actor)
+        being_marked(item.assessment, actor)
         and not any(change.sequence > 1 and not change.quiet for change in changes)
         and (
             item.result == CandidateAssessmentItem.Result.NOT_ASSESSED
@@ -802,7 +802,7 @@ def comment_can_be_edited(comment: AssessmentItemComment, actor: User) -> bool:
     """Whether `actor` may reword this comment now: it is theirs, and the
     candidate is being marked (the session open, the assessment in
     progress). After that it is kept as written."""
-    return comment.author_id == actor.pk and _being_marked(
+    return comment.author_id == actor.pk and being_marked(
         comment.item.assessment, actor
     )
 

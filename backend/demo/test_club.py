@@ -123,21 +123,30 @@ def test_the_open_grading_has_assessments_to_tick_and_a_withdrawal() -> None:
         ),
     )
     assert statuses.count(CandidateAssessment.Status.NOT_STARTED) >= 2
-    assert statuses.count(CandidateAssessment.Status.IN_PROGRESS) == 5
+    assert statuses.count(CandidateAssessment.Status.IN_PROGRESS) == 6
     assert statuses.count(CandidateAssessment.Status.COMPLETED) == 2
     started = CandidateAssessment.objects.filter(
         candidate__session=session,
         status=CandidateAssessment.Status.IN_PROGRESS,
     )
-    # Part way: items still waiting for a visitor on every one, comments on three.
+    # Part way: items still waiting for a visitor on every one, comments on four.
     for assessment in started:
         assert assessment.items.filter(result="NOT_ASSESSED", required=True).exists()
-    assert sum(a.items.filter(comments__isnull=False).exists() for a in started) == 3
+    assert sum(a.items.filter(comments__isnull=False).exists() for a in started) == 4
     withdrawn = GradingCandidate.objects.filter(
         session=session,
         status=GradingCandidate.Status.WITHDRAWN,
     )
     assert withdrawn.count() == 1
+    # A DBN is among those part way, testing for JKN, with a mark the Master
+    # changed and said why.
+    dbn = started.get(candidate__from_rank__code="DAHN_BO")
+    assert dbn.candidate.testing_for_rank.code == "JKN"
+    assert dbn.items.filter(
+        changes__reason="Checked again against the syllabus: this was not met.",
+        changes__changed_by__email="master@demo.example.com",
+        changes__after_lock=False,
+    ).exists()
 
 
 @pytest.mark.django_db

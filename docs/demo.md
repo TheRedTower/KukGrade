@@ -33,7 +33,8 @@ them. It holds:
   senior first, flagged "Instructors disagree".
   One mark was changed with a reason before the lock, the Master corrected another after it
   (flagged "after the lock" on the board and the record);
-- an **open** grading today, some assessments finished, some part way (with comments), some
+- an **open** grading today, some assessments finished, some part way (with comments, a DBN
+  testing for JKN among them, with one mark the Master changed and said why), some
   not started, and one candidate withdrawn. Signed in as the Instructor, you can fix a slip in
   the Instructor's own marks on an assessment still part way without giving a reason, or
   reword one of the Instructor's comments on it; as the Master, changing one of those marks asks

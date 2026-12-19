@@ -187,7 +187,9 @@ grading covers the _cumulative_ syllabus: everything examinable up to the rank
 being tested, not only that rank's new material. Some requirements are optional
 rather than required: at Jo Kyo Nim, the chart's "may be taught, if time allows"
 techniques - Yahng Sohn Mohk Soo and Ssahng Soo for ages 13 and over, Dahn Doh Mahk Ki
-for adults only.
+for adults only. The junior chart's black belt box builds on itself: juniors (9-12)
+testing for Jo Kyo Nim do the 8-and-under sets (Maek Cha Ki and Joo Muhk Maga Ki Bon Soo)
+as well as their own.
 
 When an assessment is created, the full text of every requirement is copied into
 the candidate's own record. A later change to the syllabus therefore **cannot alter

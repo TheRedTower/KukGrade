@@ -69,6 +69,7 @@ def unseed(apps: Any, _schema_editor: Any) -> None:
             sequence=sequence,
             start_number__isnull=True,
             notes=NOTE,
+            active=True,
         ).delete()
 
 

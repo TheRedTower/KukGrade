@@ -8,7 +8,6 @@ leaks to other modules.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -59,7 +58,30 @@ pytestmark = pytest.mark.xdist_group("demo_club")
 
 
 @pytest.fixture(scope="module", autouse=True)
-def club(django_db_setup: None, django_db_blocker: Any) -> Iterator[None]:
+def one_worker(
+    worker_id: str,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Fail if a second worker gets any of these tests: it would build its own club.
+
+    Only the tests can show that grouping works: a worker is not told its groups.
+    """
+    if worker_id == "master":  # run without -n
+        return
+    # The folder above a worker's own is shared by the workers of this run alone.
+    claim = tmp_path_factory.getbasetemp().parent / "demo_club"
+    try:
+        claim.touch(exist_ok=False)
+    except FileExistsError:
+        pytest.fail("the demo_club tests were split between workers", pytrace=False)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def club(
+    one_worker: None,
+    django_db_setup: None,
+    django_db_blocker: Any,
+) -> Iterator[None]:
     with django_db_blocker.unblock():
         outer = transaction.atomic()
         outer.__enter__()
@@ -76,15 +98,6 @@ def club(django_db_setup: None, django_db_blocker: Any) -> Iterator[None]:
 def in_demo_mode() -> Iterator[None]:
     with override_settings(DEMO_MODE=True):
         yield
-
-
-def test_the_club_tests_share_one_worker(request: pytest.FixtureRequest) -> None:
-    # pytest-xdist marks a grouped test by adding the group to its node id. If
-    # that stops working (as it did under pytest 9.2), every worker builds its
-    # own club; this fails instead of the suite silently slowing down.
-    if not os.environ.get("PYTEST_XDIST_WORKER"):
-        pytest.skip("only meaningful when run with -n")
-    assert request.node.nodeid.endswith("@demo_club")
 
 
 @pytest.mark.django_db

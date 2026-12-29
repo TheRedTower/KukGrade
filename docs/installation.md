@@ -137,7 +137,7 @@ Everything is under `deploy/data/`, mounted into the container at
 | `tls/` | The self-signed certificate | The app makes a new one. |
 | `caddy/` | Caddy's certificates (Caddy file only) | Caddy asks for new ones. |
 
-The built-in database is PostgreSQL 17 on a socket that exists only inside the container: it
+The built-in database is PostgreSQL 18 on a socket that exists only inside the container: it
 listens on no network, so there is no port or password to protect. It has two roles: the
 app's (`POSTGRES_USER`, default `kukgrade`), which owns the app's database but is **not** a
 superuser, so a flaw in the app cannot read the server's files or run programs on it; and
@@ -203,9 +203,19 @@ docker compose -f compose.yml -f compose.build.yml up -d --build
 
 Use the same pair of files for every later update.
 
-The PostgreSQL version is fixed by the image (17). A later image with a different
-major version refuses to start on an old `data/postgres/` and says so; move the
-data across with a dump from the old image and a restore into the new one.
+### When PostgreSQL's major version changes
+
+The image fixes the PostgreSQL version: 18 now, 17 up to and including 0.5.1. The
+new image refuses to start on the old `data/postgres/` and says so. Nothing is lost;
+move the data across:
+
+1. With the old image still running, take a dump and copy the uploads
+   ([Backups](#backups)). Nothing entered after the dump is carried over.
+2. `docker compose down`, then `sudo mv data/postgres data/postgres-17`.
+3. Start the new image: `docker compose pull && docker compose up -d`. It makes an empty database.
+4. Restore the dump, and restart ([Backups](#backups)).
+5. Sign in and check. Keep `data/postgres-17` until you are sure: to go back, stop the
+   stack, put that folder back and name the old version's tag.
 
 ## Using a PostgreSQL you already run
 

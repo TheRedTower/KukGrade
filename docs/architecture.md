@@ -11,7 +11,7 @@ flowchart LR
     subgraph C [One container]
         direction LR
         F[React + TypeScript<br/>built static files] --- B[Django + DRF API<br/>Gunicorn]
-        B --- D[(PostgreSQL 17)]
+        B --- D[(PostgreSQL 18)]
     end
 ```
 
@@ -20,7 +20,7 @@ flowchart LR
 | --- | --- |
 | Backend | Python 3.14, Django 5.2 (LTS), Django REST Framework, drf-spectacular, ReportLab (the PDFs), django-pgtrigger (the kept records' database triggers) |
 | Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, openapi-fetch, plain CSS on design tokens, one shipped typeface (Pretendard) |
-| Database | PostgreSQL 17 |
+| Database | PostgreSQL 18 |
 | Testing | pytest (pypdf to read the PDFs), Vitest and React Testing Library; Playwright for the width check (dev only) |
 | Quality | Ruff, mypy, ESLint, Stylelint, Prettier, GitHub Actions |
 | Packaging | One multi-stage `Dockerfile`; WhiteNoise serves the built frontend |
@@ -69,7 +69,12 @@ what it checked to the service with the acting user, so a change is validated an
 audited the same way every time. Every viewset is a `KukGradeViewSet`
 (`kukgrade/viewsets.py`): no PUT, so an edit is a PATCH of what changes; a delete goes
 through the app's own delete service; and every bulk action has one shape (`run_bulk`). The Django admin does not write grading or student
-data at all: it shows it, and recovers accounts.
+data at all: it shows it, and recovers accounts. `kukgrade/test_writes_through_services.py`
+checks all of this by reading the code: a write it finds anywhere else, an admin page that
+can change a record, or an API write left to DRF fails the build, unless it is listed there
+with its reason. `gradings/test_closed_states.py` calls each service that writes in every
+closed state of what it writes (a locked, decided, completed or archived grading; a Left or
+deleted student).
 
 **Models refuse the worst mistakes themselves.** Deletion rules, and the immutability of
 finalised outcomes, promotions, audit events and imported source text, are enforced in the
@@ -150,7 +155,11 @@ an `ApiError`. Tests stand in for the server with `stubFetch` (`appTestSupport.t
 `frontend/src/queryKeys.ts` names every
 query and mutation the app keeps (`keys`; a lint rule refuses a key written anywhere else)
 and says what to read again after the changes several screens make (`refresh`), so a screen
-that changes data and one that shows it agree. `frontend/src/queries.ts` says how long
+that changes data and one that shows it agree. A screen never works out a rule from a
+status: the server serves it (`can_*`, `marks_open`, `being_marked`), and what a status
+means for display (is this item met, is this decision final) is a named helper in
+`frontend/src/statusFacts.ts`; a lint rule refuses a status compared with its value
+anywhere but there and the badge and label modules. `frontend/src/queries.ts` says how long
 reference data is kept: ranks, age bands, the choices and the About pages are read once a
 visit, the site settings every five minutes, and records again on every visit. Every screen
 is in the one bundle; only the About documents' Markdown reader is loaded on its own.
@@ -174,7 +183,7 @@ Two behaviours worth knowing:
 
 A multi-stage build compiles the frontend, installs locked Python dependencies and
 copies a finished, minimal filesystem into a fresh image. It contains the app,
-PostgreSQL 17 and nothing else needed to run or repair it: no tests, documentation,
+PostgreSQL 18 and nothing else needed to run or repair it: no tests, documentation,
 build tools or package-manager caches. Its first process starts as root only to hand the
 data folder to the app's user, then runs the database and the app as an unprivileged user
 (UID 10001); started as that user already, as the external-database recipe does, it never

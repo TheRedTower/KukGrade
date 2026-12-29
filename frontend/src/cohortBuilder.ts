@@ -1,4 +1,5 @@
 import type { AgeBand, Rank, StudentListItem } from "./api";
+import { isActive, isInactive } from "./statusFacts";
 
 /** A student chosen for the cohort, with the rank they hold and the rank they would test for. */
 export interface CohortItem {
@@ -53,8 +54,8 @@ export function buildRankGroups(
       // Everyone in the group holds the same rank, so tests for the same next one.
       destinationRank: destinationOf(inRank[0], rankMap),
       students: inRank,
-      activeCount: inRank.filter((s) => s.status === "ACTIVE").length,
-      inactiveCount: inRank.filter((s) => s.status === "INACTIVE").length,
+      activeCount: inRank.filter((s) => isActive(s)).length,
+      inactiveCount: inRank.filter((s) => isInactive(s)).length,
       programmeCounts: programmes.map((band) => ({
         label: band.programme_display,
         count: inRank.filter((s) => ageBands.some((b) => b.code === s.age_band && b.programme === band.programme))

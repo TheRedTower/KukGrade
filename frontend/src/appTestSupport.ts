@@ -25,14 +25,21 @@ export const CHOICES: Choices = {
       value: "ACTIVE",
       label: "Active",
       description: "In regular training. Can be registered for gradings, one at a time.",
+      settable: true,
     },
     {
       value: "INACTIVE",
       label: "Inactive",
       description:
         "On a temporary break, such as medical leave. Inactive blocks nothing: the student can still be registered, and all history is kept.",
+      settable: true,
     },
-    { value: "LEFT", label: "Left", description: "Has left. Cannot be registered for gradings; all history is kept." },
+    {
+      value: "LEFT",
+      label: "Left",
+      description: "Has left. Cannot be registered for gradings; all history is kept.",
+      settable: false,
+    },
   ],
   candidate_progress: [
     { value: "NOT_STARTED", label: "Not started" },
@@ -58,9 +65,9 @@ export const CHOICES: Choices = {
     { value: "OTHER", label: "Other", note_required: true },
   ],
   outcomes: [
-    { value: "PASS", label: "Pass" },
-    { value: "CONDITIONAL", label: "Conditional" },
-    { value: "FAIL", label: "Fail" },
+    { value: "PASS", label: "Pass", requirements_required: false },
+    { value: "CONDITIONAL", label: "Conditional", requirements_required: true },
+    { value: "FAIL", label: "Fail", requirements_required: false },
   ],
   import_kinds: [
     { value: "STUDENT_ROSTER", label: "Students" },

@@ -9,6 +9,7 @@ import "./OutcomeControls.css";
 import { ResponsiveTable } from "./ResponsiveTable";
 import type { CandidateOutcomeOutcome } from "./api";
 import { CandidateRanks } from "./RankTransition";
+import { outcomeFinal } from "./statusFacts";
 
 interface CohortDecisionQueueProps {
   rows: BoardRow[];
@@ -110,7 +111,7 @@ export function CohortDecisionQueue({
             const failure = outcome ? failures[outcome.id] : undefined;
             return (
               <>
-                {outcome?.status === "FINALISED" ? (
+                {outcomeFinal(outcome) ? (
                   <span className="row row--inline row--1 meta">
                     <CheckIcon size={14} /> Recorded · {outcome.final_outcome_display}
                   </span>

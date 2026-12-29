@@ -18,6 +18,9 @@ STUDENT_LEFT_MESSAGE = (
 
 # How long a student stays Inactive before they become Left (owner, 2026-12-09).
 YEARS_INACTIVE_BEFORE_LEFT = 5
+LEFT_ONLY_AFTER_YEARS_MESSAGE = (
+    f"A student becomes Left only after {YEARS_INACTIVE_BEFORE_LEFT} years inactive."
+)
 
 
 # A promotion or a DBN grading with its final decision fixed the rank.
@@ -156,11 +159,8 @@ class Student(models.Model):
             and form is not wksa_ids.BLACK_BELT_ID
         ):
             errors["wksa_id"] = [wksa_ids.BLACK_BELT_RANK_MESSAGE]
-        if self.status == Student.Status.LEFT and self._state.adding:
-            errors["status"] = [
-                "A student becomes Left only after "
-                f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
-            ]
+        if not Student.status_set_by_hand(self.status) and self._state.adding:
+            errors["status"] = [LEFT_ONLY_AFTER_YEARS_MESSAGE]
         if not self.first_name:
             errors["first_name"] = ["First name is required."]
         if not self.last_name:
@@ -179,10 +179,22 @@ class Student(models.Model):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
 
+    @staticmethod
+    def status_set_by_hand(status: str | None) -> bool:
+        """Whether a person may set `status`: Left is set only by time, five
+        years Inactive. The one statement of the rule: this model, the
+        services, the imports and the screens (through /api/choices/) all ask it."""
+        return status != Student.Status.LEFT
+
+    @property
+    def has_left(self) -> bool:
+        """Left: their record is closed, and the only change is reinstating them."""
+        return self.status == Student.Status.LEFT
+
     @property
     def can_be_graded(self) -> bool:
         """Whether this student may be registered as a grading candidate."""
-        return self.status != Student.Status.LEFT
+        return not self.has_left
 
     @property
     def age_band(self) -> str:

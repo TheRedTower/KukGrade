@@ -21,6 +21,7 @@ import { useAssessmentItemsQuery, useAssessmentSummaryQuery } from "./queries";
 import "./SealedAssessmentEvidence.css";
 import { cx } from "./cx";
 import { LoadingState } from "./LoadingState";
+import { isNotMet } from "./statusFacts";
 
 export function SealedAssessmentEvidence({
   assessmentId,
@@ -37,9 +38,9 @@ export function SealedAssessmentEvidence({
   const summaryQuery = useAssessmentSummaryQuery(assessmentId);
   const itemsQuery = useAssessmentItemsQuery(assessmentId);
 
-  const notedItems = (itemsQuery.data?.results ?? []).filter((item) => item.result === "NOT_MET" || hasRemarks(item));
-  const shortfalls = notedItems.filter((item) => item.result === "NOT_MET");
-  const otherNotes = notedItems.filter((item) => item.result !== "NOT_MET");
+  const notedItems = (itemsQuery.data?.results ?? []).filter((item) => isNotMet(item) || hasRemarks(item));
+  const shortfalls = notedItems.filter((item) => isNotMet(item));
+  const otherNotes = notedItems.filter((item) => !isNotMet(item));
   const overall = summaryQuery.data?.overall;
   const failed = summaryQuery.isError || itemsQuery.isError;
 
@@ -75,7 +76,7 @@ export function SealedAssessmentEvidence({
           group.length > 0 && (
             <ul key={index} className="stack stack--2 list-plain">
               {group.map((item) => {
-                const shortfall = item.result === "NOT_MET";
+                const shortfall = isNotMet(item);
                 return (
                   <li key={item.id} className={shortfall ? "evd-note evd-note-shortfall" : "evd-note"}>
                     <span className="row row--inline row--1 evd-note-title item-title">

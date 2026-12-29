@@ -13,14 +13,14 @@ import { usePagedRows } from "./useImportRows";
 import { importKinds } from "./importKinds";
 import { useDebouncedValue } from "./useDebouncedValue";
 import { buttonClass } from "./buttonClass";
+import { rowLeftOut } from "./statusFacts";
 
 const ROWS_PAGE_SIZE = 50;
 
 export type RowFilter = "all" | "READY" | "SKIP_EXISTING" | "EXCLUDED" | "corrected" | "status" | "current_rank";
 
 function rowState(row: DataImportRow, batch: DataImportBatch): { label: string; tone: BadgeTone } {
-  if (row.outcome === "EXCLUDED" || row.outcome === "SKIP_EXISTING")
-    return { label: row.outcome_display, tone: "neutral" };
+  if (rowLeftOut(row)) return { label: row.outcome_display, tone: "neutral" };
   return { label: importKinds[batch.kind].ledger.saved(row), tone: "success" };
 }
 

@@ -40,6 +40,7 @@ import type { BoardRow } from "./adjudicationBoard";
 import { useSealedEvidenceLoaded } from "./queries";
 import { useStagedDecisions } from "./useStagedDecisions";
 import { agreeing } from "./plural";
+import { outcomeFinal, sessionCompleted } from "./statusFacts";
 
 export function CohortAdjudicationScreen() {
   const id = useIdParam();
@@ -80,7 +81,7 @@ export function CohortAdjudicationScreen() {
   const decisions = useStagedDecisions({ sessionId, enabled, canDecide, onFocus: setFocusId });
 
   const withdrawnCount = session?.withdrawn_count ?? 0;
-  const finalisedCount = rows.filter((row) => row.outcome?.status === "FINALISED").length;
+  const finalisedCount = rows.filter((row) => outcomeFinal(row.outcome)).length;
 
   const focusRow = rows.find((row) => row.candidate.id === focusId) ?? rows.find((row) => row.decidable) ?? rows[0];
   // A single decision is recorded beside its evidence, so not before that
@@ -138,7 +139,7 @@ export function CohortAdjudicationScreen() {
 
       {!session.decisions_open && (
         <p className="cab-notice" role="status">
-          {session.status === "COMPLETED"
+          {sessionCompleted(session)
             ? "This session is completed. Its decisions are the permanent record."
             : "Final decisions open once the session is locked, after every assessment is completed."}
         </p>
@@ -197,6 +198,7 @@ export function CohortAdjudicationScreen() {
             decision={focusRow.outcome ? decisions.staged[focusRow.outcome.id] : undefined}
             canStage={decisions.canStage}
             recording={decisions.isRecording}
+            outcomesReady={decisions.outcomesReady}
             evidenceLoaded={focusEvidenceLoaded}
             headingRef={detailHeadingRef}
             onUpdate={decisions.updateStaged}
@@ -230,6 +232,7 @@ export function CohortAdjudicationScreen() {
           lastResult={decisions.lastResult}
           resultRef={decisions.resultRef}
           recording={decisions.isRecording}
+          outcomesReady={decisions.outcomesReady}
           onRecord={decisions.record}
         />
       )}

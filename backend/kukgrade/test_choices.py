@@ -12,11 +12,13 @@ from accounts.models import User
 from accounts.permissions import AUTHORITY_PERMISSIONS
 from data_imports.models import ImportBatch, ImportRowOutcome
 from gradings.models import (
+    CandidateOutcome,
     CandidateProgress,
+    GradingOutcome,
     GradingSessionStatus,
     ItemResult,
 )
-from students.models import STUDENT_STATUS_MEANINGS, StudentStatus
+from students.models import STUDENT_STATUS_MEANINGS, Student, StudentStatus
 
 pytestmark = pytest.mark.django_db
 
@@ -197,3 +199,18 @@ def test_every_authority_is_held_to_its_served_roles(
         "This user holds the authority to override locked sessions, so cannot "
         "take the Administrator role. Revoke that authority first.",
     ]
+
+
+def test_choices_say_what_is_set_by_hand_and_what_needs_requirements() -> None:
+    served = _served()
+
+    settable = {c["value"]: c["settable"] for c in served["student_statuses"]}
+    needs = {c["value"]: c["requirements_required"] for c in served["outcomes"]}
+
+    # Each served from the one statement of its rule, on the model.
+    assert settable == {v: Student.status_set_by_hand(v) for v in StudentStatus.values}
+    assert needs == {
+        v: CandidateOutcome.requirements_required(v) for v in GradingOutcome.values
+    }
+    assert [v for v, s in settable.items() if not s] == [StudentStatus.LEFT]
+    assert [v for v, n in needs.items() if n] == [GradingOutcome.CONDITIONAL]

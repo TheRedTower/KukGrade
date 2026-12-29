@@ -779,6 +779,7 @@ def in_progress(club: Club) -> GradingSession:
             "RED_STRIPE",
             "RED",
             "BROWN_STRIPE",
+            "DAHN_BO",
         ],
     )
     transition_grading_session(session, Status.OPEN, club.instructor)
@@ -790,13 +791,22 @@ def in_progress(club: Club) -> GradingSession:
         withdrawal_note="Sprained ankle, will return next grading.",
         actor=club.instructor,
     )
-    started = [assessments[i] for i in (0, 2, 3, 4, 5, 6, 7)]
+    started = [assessments[i] for i in (0, 2, 3, 4, 5, 6, 7, 10)]
     bulk_start_candidate_assessments(assessments=started, actor=club.instructor)
     # Part way: a third, then half, then a few items, with comments both ways;
-    # the last started assessment is left untouched.
+    # two started assessments are left untouched.
     judge(assessments[2], club.instructor, not_met=2, share=0.3, praised=3)
     judge(assessments[3], club.instructor, not_met=1, share=0.5, praised=3)
     judge(assessments[4], club.instructor, not_met=0, share=0.15, praised=3)
+    # A DBN part way, for JKN: marks and comments both ways, and one mark the
+    # Master changed with a reason.
+    judge(assessments[10], club.instructor, not_met=2, share=0.45, praised=3)
+    change_mark(
+        assessments[10],
+        Result.NOT_MET,
+        "Checked again against the syllabus: this was not met.",
+        club.master,
+    )
     # Finished, waiting for the session to be locked.
     for index in (5, 6):
         judge(assessments[index], club.instructor, not_met=1, praised=2)

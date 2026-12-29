@@ -19,6 +19,7 @@ from gradings.locking import (
     require_pinned,
 )
 from gradings.models import (
+    MARK_CHANGE_REASON_MESSAGE,
     AssessmentItemComment,
     AssessmentItemResultChange,
     CandidateAssessment,
@@ -576,7 +577,7 @@ def assessment_marks_open(assessment: CandidateAssessment, actor: User) -> bool:
     return True
 
 
-def _being_marked(assessment: CandidateAssessment, actor: User) -> bool:
+def being_marked(assessment: CandidateAssessment, actor: User) -> bool:
     """The candidate is being marked: the session open, the assessment in
     progress, and `actor` may write to it now (the writes' own check, so a
     withdrawn candidate is not offered). The window for a quiet change and for
@@ -608,7 +609,7 @@ def quiet_change_allowed(
     its log) has needed a reason, and the item is unmarked or its mark is
     `actor`'s. How such a change is kept and shown: AssessmentItemResultChange."""
     return (
-        _being_marked(item.assessment, actor)
+        being_marked(item.assessment, actor)
         and not any(change.sequence > 1 and not change.quiet for change in changes)
         and (
             item.result == CandidateAssessmentItem.Result.NOT_ASSESSED
@@ -675,7 +676,7 @@ def update_candidate_assessment_item(
     # Not quiet: a later change, or any after the lock, says why
     # (item_change_needs_reason, without asking the window twice).
     elif (is_later_change or after_lock) and not reason:
-        raise ValidationError({"reason": ["Say why the mark is changing."]})
+        raise ValidationError({"reason": [MARK_CHANGE_REASON_MESSAGE]})
     if (
         result == CandidateAssessmentItem.Result.NOT_ASSESSED
         and not item_mark_can_be_cleared(locked_item)
@@ -801,7 +802,7 @@ def comment_can_be_edited(comment: AssessmentItemComment, actor: User) -> bool:
     """Whether `actor` may reword this comment now: it is theirs, and the
     candidate is being marked (the session open, the assessment in
     progress). After that it is kept as written."""
-    return comment.author_id == actor.pk and _being_marked(
+    return comment.author_id == actor.pk and being_marked(
         comment.item.assessment, actor
     )
 

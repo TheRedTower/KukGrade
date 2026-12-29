@@ -11,7 +11,16 @@ import {
   isAnonymousResponse,
   stageDecision,
 } from "./api";
-import { type BoardRow, type StagedDecision, fromServer, missingRequirements, without } from "./adjudicationBoard";
+import {
+  type BoardRow,
+  type StagedDecision,
+  fromServer,
+  missingRequirements,
+  outcomesLoaded,
+  requirementsRequired,
+  without,
+} from "./adjudicationBoard";
+import { useChoices } from "./choices";
 import { keys, refresh } from "./queryKeys";
 import { agreeing, counted } from "./plural";
 import { LANDS_BEFORE_SIGN_OUT, SIGNING_OUT_EVENT, writesLanded } from "./pendingWrites";
@@ -62,6 +71,7 @@ interface Options {
  * candidate at a time, each standing or failing on its own.
  */
 export function useStagedDecisions({ sessionId, enabled, canDecide, onFocus }: Options) {
+  const outcomes = useChoices().outcomes;
   const queryClient = useQueryClient();
 
   const [staged, setStaged] = useState<Record<number, StagedDecision>>({});
@@ -279,7 +289,11 @@ export function useStagedDecisions({ sessionId, enabled, canDecide, onFocus }: O
   });
 
   async function record(outcomeIds: number[]) {
-    if (outcomeIds.length === 0 || outcomeIds.some((oid) => missingRequirements(staged[oid]))) {
+    if (
+      !outcomesLoaded(outcomes) ||
+      outcomeIds.length === 0 ||
+      outcomeIds.some((oid) => missingRequirements(outcomes, staged[oid]))
+    ) {
       return;
     }
     setIsRecording(true);
@@ -295,7 +309,9 @@ export function useStagedDecisions({ sessionId, enabled, canDecide, onFocus }: O
           payload: {
             final_outcome: decision.outcome,
             decision_notes: decision.notes.trim(),
-            conditional_requirements: decision.outcome === "CONDITIONAL" ? decision.conditionalRequirements.trim() : "",
+            conditional_requirements: requirementsRequired(outcomes, decision.outcome)
+              ? decision.conditionalRequirements.trim()
+              : "",
           },
         });
         recorded.add(outcomeId);
@@ -334,7 +350,7 @@ export function useStagedDecisions({ sessionId, enabled, canDecide, onFocus }: O
   }
 
   const stagedIds = Object.keys(staged).map(Number);
-  const incomplete = stagedIds.filter((outcomeId) => missingRequirements(staged[outcomeId]));
+  const incomplete = stagedIds.filter((outcomeId) => missingRequirements(outcomes, staged[outcomeId]));
   const failedIds = Object.keys(failures)
     .map(Number)
     .filter((oid) => oid in staged);
@@ -350,6 +366,7 @@ export function useStagedDecisions({ sessionId, enabled, canDecide, onFocus }: O
     lastResult,
     resultRef,
     isRecording,
+    outcomesReady: outcomesLoaded(outcomes),
     canStage,
     stage,
     updateStaged,

@@ -23,8 +23,8 @@ export function StudentStatusDialog({
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState(status);
-  // Left is never chosen: the server sets it after five years inactive.
-  const choices = useChoices().student_statuses.filter((choice) => choice.value !== "LEFT");
+  // Only what a person may set: the server sets Left itself, after years inactive.
+  const choices = useChoices().student_statuses.filter((choice) => choice.settable);
 
   return (
     <ConfirmDialog

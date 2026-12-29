@@ -352,16 +352,26 @@ def test_optional_technique_seed_keeps_an_existing_mapping() -> None:
     kept.required = True
     kept.start_number, kept.end_number = 1, 10
     kept.save()
+    switched_off = SyllabusRequirement.objects.get(
+        rank__code="JKN",
+        age_band=AgeBand.AGE_18_AND_OVER,
+        item__code="DAHN_DOH_MAHK_KI",
+    )
+    switched_off.active = False
+    switched_off.save()
 
     migration.unseed(apps, None)
-    assert list(
+    # A mapping changed or switched off since the seed is the install's own and stays.
+    assert set(
         SyllabusRequirement.objects.filter(
             rank__code="JKN",
             item__code__in=JKN_OPTIONAL_TECHNIQUES,
         ),
-    ) == [kept]
+    ) == {kept, switched_off}
 
     migration.seed(apps, None)
+    switched_off.refresh_from_db()
+    assert switched_off.active is False
     kept.refresh_from_db()
     assert kept.required is True
     assert (kept.start_number, kept.end_number) == (1, 10)
@@ -372,6 +382,61 @@ def test_optional_technique_seed_keeps_an_existing_mapping() -> None:
         ).count()
         == 5
     )
+
+
+JUNIOR_JKN_SETS = ("MAEK_CHA_KI", "JOO_MUHK_MAGA_KI_BON_SOO")
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_junior_jkn_sets_seed_reverses_and_keeps_an_existing_mapping() -> None:
+    migration = importlib.import_module("syllabus.migrations.0004_seed_junior_jkn_sets")
+
+    def junior_jkn() -> list[tuple[str, int, int | None, int | None, bool]]:
+        return list(
+            SyllabusRequirement.objects.filter(
+                rank__code="JKN",
+                age_band=AgeBand.AGE_9_TO_12,
+                item__code__in=JUNIOR_JKN_SETS,
+            )
+            .order_by("sequence")
+            .values_list(
+                "item__code", "sequence", "start_number", "end_number", "required"
+            ),
+        )
+
+    assert junior_jkn() == [
+        ("MAEK_CHA_KI", 80, 1, 15, True),
+        ("JOO_MUHK_MAGA_KI_BON_SOO", 90, 1, 15, True),
+    ]
+    migration.unseed(apps, None)
+    assert junior_jkn() == []
+
+    migration.seed(apps, None)
+    changed = SyllabusRequirement.objects.get(
+        rank__code="JKN", age_band=AgeBand.AGE_9_TO_12, item__code="MAEK_CHA_KI"
+    )
+    changed.end_number = 10
+    changed.save()
+    switched_off = SyllabusRequirement.objects.get(
+        rank__code="JKN",
+        age_band=AgeBand.AGE_9_TO_12,
+        item__code="JOO_MUHK_MAGA_KI_BON_SOO",
+    )
+    switched_off.active = False
+    switched_off.save()
+    migration.unseed(apps, None)
+    # A mapping changed or switched off since the seed is the install's own and stays.
+    assert junior_jkn() == [
+        ("MAEK_CHA_KI", 80, 1, 10, True),
+        ("JOO_MUHK_MAGA_KI_BON_SOO", 90, 1, 15, True),
+    ]
+    migration.seed(apps, None)
+    switched_off.refresh_from_db()
+    assert switched_off.active is False
+    assert junior_jkn() == [
+        ("MAEK_CHA_KI", 80, 1, 10, True),
+        ("JOO_MUHK_MAGA_KI_BON_SOO", 90, 1, 15, True),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -584,6 +649,10 @@ WORKED_EXAMPLES = [
                 ("EUE_BOHK_SOO", "1-13"),
                 ("AHN_SOHN_MOHK_SOO", "1-6"),
                 ("MAEK_CHI_KI", "1-15"),
+                # The junior chart's black belt box builds on itself: 9-12
+                # also do the 8-and-under sets (owner, 2026-12-19).
+                ("MAEK_CHA_KI", "1-15"),
+                ("JOO_MUHK_MAGA_KI_BON_SOO", "1-15"),
                 ("JOONG_GEUP_SOHN_MOHK_SOO", "1-7"),
                 ("AHP_EUE_BOHK_SOO", "1-20"),
             ),
@@ -875,7 +944,7 @@ def test_a_fresh_install_starts_with_the_wksa_2014_syllabus() -> None:
         )
 
     assert SyllabusItem.objects.count() == 32
-    assert SyllabusRequirement.objects.count() == 383
+    assert SyllabusRequirement.objects.count() == 385
     assert SyllabusRequirement.objects.filter(
         rank__code="YELLOW",
         age_band=AgeBand.AGE_9_TO_12,

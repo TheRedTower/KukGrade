@@ -35,12 +35,13 @@ import { Progress } from "./Progress";
 import { usePeopleSummary } from "./usePerson";
 import { Field } from "./Field";
 import { Select } from "./Select";
+import { importSaved } from "./statusFacts";
 
 const PAST_PAGE_SIZE = 10;
 
 /** What a finished import did, in a line. */
 function finishedResult(batch: DataImportBatch): string {
-  return batch.status === "COMMITTED" ? importKinds[batch.kind].finished(batch.summary_json) : "Nothing saved";
+  return importSaved(batch) ? importKinds[batch.kind].finished(batch.summary_json) : "Nothing saved";
 }
 
 function UnfinishedImports({
@@ -275,7 +276,7 @@ function PastImports() {
                         className={buttonClass({ variant: "ghost", small: true })}
                         to={`/imports/${batch.id}`}
                       >
-                        {batch.status === "COMMITTED" ? "View results" : "View"}
+                        {importSaved(batch) ? "View results" : "View"}
                       </Link>
                     ),
                   },

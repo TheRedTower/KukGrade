@@ -49,7 +49,8 @@ def outcome_code(event: AuditEvent) -> str | None:
 
 def tone(event: AuditEvent) -> Tone:
     if event.action == AuditAction.OUTCOME_FINALISED:
-        return Tone.SUCCESS if outcome_code(event) == "PASS" else Tone.WARNING
+        passed = apps.get_model("gradings", "CandidateOutcome").Outcome.PASS
+        return Tone.SUCCESS if outcome_code(event) == passed else Tone.WARNING
     return _TONES.get(event.action, Tone.NEUTRAL)
 
 

@@ -115,6 +115,7 @@ describe("Matching a roster's columns", () => {
       },
       file_values: { date_of_birth: "14/03/2015" },
       outcome: "REVIEW_REQUIRED",
+      needs_attention: true,
       outcome_display: "Needs attention",
       issues: ["Current rank is required."],
       issue_fields: ["current_rank"],
@@ -140,6 +141,7 @@ describe("Matching a roster's columns", () => {
       },
       file_values: { date_of_birth: "31/02/2010" },
       outcome: "REVIEW_REQUIRED",
+      needs_attention: true,
       outcome_display: "Needs attention",
       issues: ["Date of birth '31/02/2010' is not a valid date."],
       issue_fields: ["date_of_birth", "current_rank"],
@@ -280,6 +282,7 @@ describe("Checking, fixing and saving a roster", () => {
   const attention = row({
     row_number: 6,
     outcome: "REVIEW_REQUIRED",
+    needs_attention: true,
     outcome_display: "Needs attention",
     values: {
       wksa_id: "",
@@ -326,7 +329,7 @@ describe("Checking, fixing and saving a roster", () => {
     const user = userEvent.setup();
     api.getDataImportBatch.mockResolvedValue(needing);
     rowsNeedingAFix(attention, later);
-    api.correctDataImportRow.mockResolvedValue({ ...attention, outcome: "READY" });
+    api.correctDataImportRow.mockResolvedValue({ ...attention, outcome: "READY", needs_attention: false });
 
     renderAt("/imports/7?step=row&row=6");
 
@@ -422,7 +425,12 @@ describe("Checking, fixing and saving a roster", () => {
     const user = userEvent.setup();
     api.getDataImportBatch.mockResolvedValue(needing);
     rowsNeedingAFix(attention);
-    api.setDataImportRowExcluded.mockResolvedValue({ ...attention, excluded: true, outcome: "EXCLUDED" });
+    api.setDataImportRowExcluded.mockResolvedValue({
+      ...attention,
+      excluded: true,
+      outcome: "EXCLUDED",
+      needs_attention: false,
+    });
 
     renderAt("/imports/7?step=row&row=6");
     await user.click(await screen.findByRole("button", { name: "Leave this row out, row 6" }));

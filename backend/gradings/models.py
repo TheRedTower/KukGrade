@@ -457,6 +457,7 @@ STRIPE_NOT_PROMOTED_MESSAGE = (
     "national testing."
 )
 VOID_REASON_MESSAGE = "A reason is required to void a record."
+MARK_CHANGE_REASON_MESSAGE = "Say why the mark is changing."
 
 
 class WithdrawalReason(models.TextChoices):
@@ -816,6 +817,14 @@ class CandidateOutcome(KeptModel):
 
     Status = CandidateOutcomeStatus
 
+    @staticmethod
+    def requirements_required(outcome: str | None) -> bool:
+        """Whether a final decision of `outcome` must say what is still
+        required: only a Conditional pass does. The one statement of the rule:
+        this model, the services and the screens (through /api/choices/) all
+        ask it; the database's check below restates it, as SQL cannot ask."""
+        return outcome == GradingOutcome.CONDITIONAL
+
     candidate = models.OneToOneField(
         GradingCandidate,
         on_delete=models.CASCADE,
@@ -973,7 +982,7 @@ class CandidateOutcome(KeptModel):
                     "Final decision attribution is required.",
                 ]
 
-        if self.final_outcome == self.Outcome.CONDITIONAL:
+        if CandidateOutcome.requirements_required(self.final_outcome):
             if not self.conditional_requirements:
                 errors["conditional_requirements"] = [CONDITIONS_REQUIRED_MESSAGE]
         elif self.conditional_requirements:
@@ -1583,9 +1592,7 @@ class AssessmentItemResultChange(KeptModel):
         super().clean()
         self.reason = (self.reason or "").strip()
         if self.sequence and self.sequence > 1 and not self.quiet and not self.reason:
-            raise ValidationError(
-                {"reason": ["Say why the mark is changing."]},
-            )
+            raise ValidationError({"reason": [MARK_CHANGE_REASON_MESSAGE]})
 
 
 # A promotion as recorded: never changed (Promotion and its database trigger).

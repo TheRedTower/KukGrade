@@ -119,7 +119,7 @@ export function OutcomeProposalDialog({
                       checked={selectedOutcome === option.value}
                       onChange={() => setSelectedOutcome(option.value)}
                       disabled={isSubmitting}
-                      data-dialog-autofocus={option.value === "PASS" || undefined}
+                      data-dialog-autofocus={selectedOutcome === option.value || undefined}
                     />
                     {selectedOutcome === option.value && <CheckIcon size={14} />}
                     {option.label}

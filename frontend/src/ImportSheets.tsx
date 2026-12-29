@@ -20,6 +20,7 @@ import { LoadingState } from "./LoadingState";
 import { useImportRefresh } from "./useImportRefresh";
 import { counted } from "./plural";
 import { keys } from "./queryKeys";
+import { sheetChanged } from "./statusFacts";
 
 const STATE_TONE: Record<LegacySheet["state"], BadgeTone> = {
   NEW: "success",
@@ -127,7 +128,7 @@ export function ImportSheets({
                   </label>
                   <Badge tone={STATE_TONE[sheet.state]}>{sheet.state_display}</Badge>
                 </div>
-                {sheet.state === "CHANGED" ? <Differences sheet={sheet} /> : null}
+                {sheetChanged(sheet) ? <Differences sheet={sheet} /> : null}
               </li>
             ))}
           </ul>

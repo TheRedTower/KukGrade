@@ -40,7 +40,7 @@ from gradings.legacy_people import (
     refresh_people,
     suggest_students,
 )
-from gradings.locking import lock_student, lock_students
+from gradings.locking import STUDENT_GONE_MESSAGE, lock_student, lock_students
 from gradings.models import (
     LegacyGradingRecord,
     LegacyNotAStudentReason,
@@ -683,9 +683,7 @@ def confirm_people(
         except ValidationError as refused:
             errors.setdefault(str(person_id), []).extend(refused.messages)
         if student_id not in students:
-            errors.setdefault(str(person_id), []).append(
-                "This student no longer exists.",
-            )
+            errors.setdefault(str(person_id), []).append(STUDENT_GONE_MESSAGE)
     if errors:
         raise ValidationError(errors)
 

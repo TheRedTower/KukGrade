@@ -93,8 +93,8 @@ def student(**overrides: object) -> Student:
 
 
 def candidate(**overrides: object) -> GradingCandidate:
-    session = overrides.pop("session", grading_session())
-    candidate_student = overrides.pop("student", student())
+    session = overrides.pop("session", None) or grading_session()
+    candidate_student = overrides.pop("student", None) or student()
     testing_for_rank = overrides.pop("testing_for_rank", rank("YELLOW_STRIPE"))
     status = overrides.pop("status", GradingCandidate.Status.REGISTERED)
     built = build_candidate(
@@ -127,7 +127,9 @@ def earlier_double_registration(**overrides: object) -> GradingCandidate:
 
 
 def assessment(**overrides: object) -> CandidateAssessment:
-    built_candidate = cast(GradingCandidate, overrides.pop("candidate", candidate()))
+    built_candidate = cast(
+        GradingCandidate, overrides.pop("candidate", None) or candidate()
+    )
     generated_by = cast(
         User,
         overrides.pop(

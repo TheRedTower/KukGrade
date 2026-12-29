@@ -31,6 +31,7 @@ import { counted } from "./plural";
 import { CandidateRanks } from "./RankTransition";
 import { type ItemWriteOptions, useItemWrites } from "./useItemWrites";
 import { usePageLabel } from "./pageTrail";
+import { assessmentCompleted, assessmentNotStarted } from "./statusFacts";
 
 /** An item's row with a mutation of its own, so its writes queue in that item's scope. */
 function ScoredItemRow({
@@ -112,7 +113,7 @@ export function CandidateAssessmentScreen() {
   } = useItemWrites({
     assessmentId: assessment?.id,
     candidateId: numCandidateId,
-    beingMarked: assessment?.status === "IN_PROGRESS" && Boolean(session?.marking_open),
+    beingMarked: Boolean(assessment?.being_marked),
     onError: (err) => setActionError(errorMessage(err, "This mark could not be saved.")),
   });
 
@@ -197,13 +198,13 @@ export function CandidateAssessmentScreen() {
   // completion request that won the race could seal the assessment before the
   // clear landed.
   const canComplete = stats.canComplete && !isSavingItems;
-  const isAssessmentCompleted = assessment?.status === "COMPLETED";
+  const isAssessmentCompleted = assessmentCompleted(assessment);
   const isAssessmentMissing = assessment === null;
   // Whether the form can be prepared, the assessment started or completed is
   // served, by the rules those writes check.
   const canPrepare = candidate.can_prepare_assessment;
   const canStart = Boolean(assessment?.can_start);
-  const isAssessmentNotStarted = assessment?.status === "NOT_STARTED";
+  const isAssessmentNotStarted = assessmentNotStarted(assessment);
   // Whether this viewer may change marks and comment now is the server's call
   // (the session is open, or it is locked and they are the authorised Master
   // and this candidate's final decision is not yet recorded): it is served,

@@ -9,6 +9,7 @@ import { buttonClass } from "./buttonClass";
 import { type Column, ResponsiveTable } from "./ResponsiveTable";
 import type { CandidateSelection } from "./useCandidateSelection";
 import { formatSessionDate } from "./dates";
+import { SESSION_STAGES, sessionStage } from "./statusFacts";
 import { labelOf, useChoices } from "./choices";
 import { AssessmentBadge, OutcomeBadge } from "./StatusBadge";
 import { CandidateRanks } from "./RankTransition";
@@ -35,16 +36,14 @@ export function SessionFacts({ session }: { session: Pick<GradingSession, "gradi
   );
 }
 
-const STAGES = ["DRAFT", "OPEN", "LOCKED", "COMPLETED"] as const;
-
 /** The four stages a session moves through, with the one it is at. A cancelled session is at none. */
 export function SessionLifecycle({ status = "DRAFT" }: { status?: GradingSessionStatus }) {
   const statuses = useChoices().session_statuses;
-  const currentIndex = STAGES.indexOf(status as (typeof STAGES)[number]);
+  const currentIndex = sessionStage(status);
   return (
     <section className="card" aria-label="Session progress">
       <div className="gsd-lifecycle-track">
-        {STAGES.map((key, index) => {
+        {SESSION_STAGES.map((key, index) => {
           const state = currentIndex > index ? "completed" : currentIndex === index ? "current" : "upcoming";
           return (
             <div key={key} className={cx("row row--3", `gsd-step-${state}`)}>

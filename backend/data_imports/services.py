@@ -1046,7 +1046,7 @@ def _classify_student_row(
     if status_text not in Student.Status.values:
         issue("status", STATUS_NOT_RECOGNISED.format(status=status_text))
         status_text = Student.Status.ACTIVE
-    elif status_text == Student.Status.LEFT:
+    elif not Student.status_set_by_hand(status_text):
         # Said only of a row that would add a student; one already here is skipped.
         if wksa_id not in existing_wksa_ids and wksa_id not in replaced_wksa_ids:
             issue("status", LEFT_NOT_IMPORTED)
@@ -1311,7 +1311,7 @@ def _save_column_mapping(
         ]
     elif status_default and status_default not in Student.Status.values:
         errors["defaults"] = [STATUS_NOT_RECOGNISED.format(status=status_default)]
-    elif status_default == Student.Status.LEFT:
+    elif status_default and not Student.status_set_by_hand(status_default):
         errors["defaults"] = [LEFT_NOT_IMPORTED]
     elif rank_default and (rank_default_found is None or rank_default_doubtful):
         errors["defaults"] = [f"{rank_default!r} is not a rank KukGrade recognises."]

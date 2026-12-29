@@ -30,6 +30,7 @@ from gradings.locking import lock_sessions, lock_student
 from ranks.models import Rank
 from students import wksa_ids
 from students.models import (
+    LEFT_ONLY_AFTER_YEARS_MESSAGE,
     RANK_SET_BY_GRADING_MESSAGE,
     STUDENT_LEFT_MESSAGE,
     YEARS_INACTIVE_BEFORE_LEFT,
@@ -481,16 +482,9 @@ def update_student(
         or stripes_before is not None,
     )
     locked = lock_student(student.pk)
-    if status == Student.Status.LEFT and locked.status != Student.Status.LEFT:
-        raise ValidationError(
-            {
-                "status": [
-                    "A student becomes Left only after "
-                    f"{YEARS_INACTIVE_BEFORE_LEFT} years inactive.",
-                ],
-            },
-        )
-    if locked.status == Student.Status.LEFT and status in (None, Student.Status.LEFT):
+    if not Student.status_set_by_hand(status) and not locked.has_left:
+        raise ValidationError({"status": [LEFT_ONLY_AFTER_YEARS_MESSAGE]})
+    if locked.has_left and status in (None, Student.Status.LEFT):
         # Checked on the locked row: their record is closed, so the only
         # change is reinstating them.
         raise ValidationError({"student": [STUDENT_LEFT_MESSAGE]})

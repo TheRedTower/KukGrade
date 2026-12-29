@@ -51,7 +51,7 @@ export function RosterRowEditor({
           </p>
           {row.issues.length ? <p className="ix-why error-text">{row.issues.join(" ")}</p> : null}
         </div>
-        {row.outcome === "REVIEW_REQUIRED" ? (
+        {row.needs_attention ? (
           <Button
             aria-label={`Leave this row out, row ${row.row_number}`}
             variant="ghost"

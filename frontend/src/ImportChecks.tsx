@@ -26,6 +26,7 @@ import { Progress } from "./Progress";
 import { useRanksQuery } from "./queries";
 import { QueueList } from "./QueueList";
 import { keys } from "./queryKeys";
+import { checkAnsweredByLeavingOut, checkKept } from "./statusFacts";
 
 type CheckKind = LegacyCheck["kind"];
 
@@ -123,7 +124,7 @@ function Answers({
   const outcomes = useChoices().outcomes;
   const allowed = new Set(check.decisions.map((decision) => decision.value));
   const where = new Map(check.rows.map((row) => [row.row_number, importKinds.LEGACY_GRADINGS.where(row)]));
-  const kept = check.decision === "KEEP";
+  const kept = checkKept(check);
 
   return (
     <div className="stack stack--4">
@@ -140,7 +141,7 @@ function Answers({
           }))}
           label={`The rank “${check.text}” means`}
           look="options"
-          value={check.decision === "RANK" ? (check.rank_code ?? "") : ""}
+          value={check.rank_code ?? ""}
           onChange={(rank_code) => {
             if (!pending) onDecide({ decision: "RANK", rank_code });
           }}
@@ -151,7 +152,7 @@ function Answers({
           choices={outcomes.map((outcome) => ({ value: outcome.value, label: outcome.label }))}
           label={`The outcome “${check.text}” means`}
           look="options"
-          value={check.decision === "OUTCOME" ? (check.outcome ?? "") : ""}
+          value={check.outcome ?? ""}
           onChange={(outcome) => {
             if (!pending && outcome) onDecide({ decision: "OUTCOME", outcome });
           }}
@@ -165,7 +166,9 @@ function Answers({
           }))}
           label="Leave one out"
           look="options"
-          value={check.decision === "LEAVE_OUT" ? String(check.rows.find((row) => row.excluded)?.row_number ?? "") : ""}
+          value={
+            checkAnsweredByLeavingOut(check) ? String(check.rows.find((row) => row.excluded)?.row_number ?? "") : ""
+          }
           onChange={(number) => {
             if (!pending) onDecide({ decision: "LEAVE_OUT", row_number: Number(number) });
           }}

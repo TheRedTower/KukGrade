@@ -13,6 +13,7 @@ interface CohortRecordBarProps {
   lastResult: string | null;
   resultRef: Ref<HTMLParagraphElement>;
   recording: boolean;
+  outcomesReady: boolean;
   onRecord: (outcomeIds: number[]) => void;
 }
 
@@ -29,10 +30,12 @@ export function CohortRecordBar({
   lastResult,
   resultRef,
   recording,
+  outcomesReady,
   onRecord,
 }: CohortRecordBarProps) {
+  const waiting = !outcomesReady && stagedIds.length > 0;
   const status =
-    Object.keys(keepFailures).length > 0 || incomplete.length > 0 || lastResult ? (
+    Object.keys(keepFailures).length > 0 || incomplete.length > 0 || waiting || lastResult ? (
       <>
         {Object.keys(keepFailures).length > 0 && (
           <ErrorText field>
@@ -42,8 +45,9 @@ export function CohortRecordBar({
           </ErrorText>
         )}
         {incomplete.length > 0 && (
-          <ErrorText field>Conditional decisions need re-test requirements before they can be recorded.</ErrorText>
+          <ErrorText field>Some decisions need re-test requirements before they can be recorded.</ErrorText>
         )}
+        {waiting && <p>Decisions can be recorded once the list of outcomes has loaded.</p>}
         {lastResult && (
           <p className="cab-bar-result item-title" role="status" ref={resultRef} tabIndex={-1}>
             {lastResult}
@@ -61,7 +65,7 @@ export function CohortRecordBar({
       <Button
         variant="primary"
         className="cab-record-all"
-        disabled={recording || stagedIds.length === 0 || incomplete.length > 0}
+        disabled={recording || !outcomesReady || stagedIds.length === 0 || incomplete.length > 0}
         onClick={() => onRecord(stagedIds)}
         data-testid="cab-record-staged"
       >

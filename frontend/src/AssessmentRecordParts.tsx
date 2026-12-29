@@ -2,10 +2,11 @@ import type { CandidateAssessmentItem } from "./api";
 import type { CategoryGroup } from "./candidateAssessmentData";
 import { CheckIcon, CrossIcon, MinusIcon } from "./Icons";
 import { RequirementBadge } from "./StatusBadge";
+import { isMet, isNotMet } from "./statusFacts";
 
 /** The mark shown against a requirement or core area on the proof. */
 export function ResultMark({ result }: { result: CandidateAssessmentItem["result"] }) {
-  if (result === "MET") {
+  if (isMet({ result })) {
     return (
       <span className="meta row row--inline row--1 acp-result-met">
         <CheckIcon size={13} />
@@ -13,7 +14,7 @@ export function ResultMark({ result }: { result: CandidateAssessmentItem["result
       </span>
     );
   }
-  if (result === "NOT_MET") {
+  if (isNotMet({ result })) {
     return (
       <span className="meta row row--inline row--1 acp-result-not-met">
         <CrossIcon size={13} />

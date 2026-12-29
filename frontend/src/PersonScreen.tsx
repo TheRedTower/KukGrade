@@ -29,6 +29,7 @@ import { RecordPage } from "./RecordPage";
 import { recordStatus, useIdParam } from "./recordStatus";
 import { SplitView } from "./SplitView";
 import { useDecision, usePeopleSummary, usePerson } from "./usePerson";
+import { personDecided, personLinked, personNotAStudent } from "./statusFacts";
 
 type Person = HistoricalPersonDetail;
 type PersonRecord = Person["records"][number];
@@ -139,10 +140,10 @@ export function PersonScreen() {
   const counts = summary.data;
 
   function confirmJoined() {
-    if (shown.state === "LINKED" && shown.student !== null) {
+    if (personLinked(shown) && shown.student !== null) {
       const student = shown.student;
       decide.mutate(() => linkHistoricalPerson(shown.id, { student, version }));
-    } else if (shown.state === "NOT_A_STUDENT" && shown.not_a_student_reason) {
+    } else if (personNotAStudent(shown) && shown.not_a_student_reason) {
       const reason = shown.not_a_student_reason;
       decide.mutate(() => markNotAStudent(shown.id, { reason, note: shown.note, version }));
     } else {
@@ -306,7 +307,7 @@ function WhoTheyMayBe({
   context: ReturnType<typeof usePeopleContext>;
   onLink: (student: number) => void;
 }) {
-  const decided = person.state !== "PROPOSED";
+  const decided = personDecided(person);
   const choosing = person.decisions.includes("LINK");
   const clear = person.suggestion === "clear";
   return (

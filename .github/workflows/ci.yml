@@ -86,10 +86,13 @@ jobs:
       # database, as the frontend's `npm audit` does. A tool run, not a project
       # dependency, pinned so a new release cannot change what passes. It needs
       # the advisory service: if that is down, run the job again.
+      # shortcut: GHSA-rr9w-vmjp-9cg9 (Pillow) is ignored because no fixed release
+      # exists and only ImageMath division on a crafted image triggers it; Pillow is
+      # here through ReportLab alone. Remove the flag once Pillow ships a fix.
       - name: Audit Python dependencies
         run: |
           uv export --frozen --no-emit-project -o "$RUNNER_TEMP/requirements.txt" > /dev/null
-          uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+          uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Ruff lint
         run: uv run ruff check .

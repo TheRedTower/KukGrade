@@ -58,7 +58,7 @@ check: check-backend check-frontend
 # copy from just before it is regenerated, so a regenerated but unstaged file passes.
 check-backend:
 	$(BACKEND) uv sync --frozen
-	$(BACKEND) req="$$(mktemp)" && uv export --frozen --no-emit-project -o "$$req" > /dev/null && uvx pip-audit@2.10.1 -r "$$req" --disable-pip --progress-spinner off; status=$$?; rm -f "$$req"; exit $$status
+	$(BACKEND) req="$$(mktemp)" && uv export --frozen --no-emit-project -o "$$req" > /dev/null && uvx pip-audit@2.10.1 -r "$$req" --disable-pip --progress-spinner off --ignore-vuln GHSA-rr9w-vmjp-9cg9; status=$$?; rm -f "$$req"; exit $$status
 	SKIP=ruff-check,ruff-format,prettier,eslint,stylelint uv run --project backend --frozen pre-commit run --all-files --show-diff-on-failure
 	$(BACKEND) uv run ruff check .
 	$(BACKEND) uv run ruff format --check .

@@ -17,7 +17,7 @@ a change, [CONTRIBUTING.md](../CONTRIBUTING.md).
 ## Run it locally
 
 ```sh
-# 1. PostgreSQL, bound to 127.0.0.1 only, data in .local/postgres/
+# 1. PostgreSQL, bound to 127.0.0.1 only, data in .local/postgres-18/
 docker compose up -d db
 
 # 2. Backend (http://localhost:8000)

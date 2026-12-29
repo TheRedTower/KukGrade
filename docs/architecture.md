@@ -11,7 +11,7 @@ flowchart LR
     subgraph C [One container]
         direction LR
         F[React + TypeScript<br/>built static files] --- B[Django + DRF API<br/>Gunicorn]
-        B --- D[(PostgreSQL 17)]
+        B --- D[(PostgreSQL 18)]
     end
 ```
 
@@ -20,7 +20,7 @@ flowchart LR
 | --- | --- |
 | Backend | Python 3.14, Django 5.2 (LTS), Django REST Framework, drf-spectacular, ReportLab (the PDFs), django-pgtrigger (the kept records' database triggers) |
 | Frontend | React 19, TypeScript, Vite, React Router, TanStack Query, openapi-fetch, plain CSS on design tokens, one shipped typeface (Pretendard) |
-| Database | PostgreSQL 17 |
+| Database | PostgreSQL 18 |
 | Testing | pytest (pypdf to read the PDFs), Vitest and React Testing Library; Playwright for the width check (dev only) |
 | Quality | Ruff, mypy, ESLint, Stylelint, Prettier, GitHub Actions |
 | Packaging | One multi-stage `Dockerfile`; WhiteNoise serves the built frontend |
@@ -183,7 +183,7 @@ Two behaviours worth knowing:
 
 A multi-stage build compiles the frontend, installs locked Python dependencies and
 copies a finished, minimal filesystem into a fresh image. It contains the app,
-PostgreSQL 17 and nothing else needed to run or repair it: no tests, documentation,
+PostgreSQL 18 and nothing else needed to run or repair it: no tests, documentation,
 build tools or package-manager caches. Its first process starts as root only to hand the
 data folder to the app's user, then runs the database and the app as an unprivileged user
 (UID 10001); started as that user already, as the external-database recipe does, it never

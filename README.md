@@ -156,7 +156,7 @@ flowchart LR
 
 ## Built with
 
-Python 3.14 · Django · Django REST Framework · PostgreSQL 17 · React 19 · TypeScript · Vite ·
+Python 3.14 · Django · Django REST Framework · PostgreSQL 18 · React 19 · TypeScript · Vite ·
 Docker. Fully typed and tested (pytest, Vitest, Ruff, mypy, ESLint, Stylelint, Prettier), with every API type
 generated from one OpenAPI schema.
 

@@ -63,7 +63,7 @@ docker run -d --name kg-own -p 127.0.0.1:6942:6942 \
 docker network create kg-smoke >/dev/null
 docker run -d --name kg-db --network kg-smoke \
     -e POSTGRES_DB=kukgrade -e POSTGRES_USER=kukgrade -e POSTGRES_PASSWORD=smoke \
-    postgres:17-alpine >/dev/null
+    postgres:18-alpine >/dev/null
 # Restarted until the database answers, as unless-stopped does in compose.external-db.yml.
 docker run -d --name kg-prod --network kg-smoke -p 127.0.0.1:16942:6942 \
     --restart on-failure --user 10001:10001 --read-only \

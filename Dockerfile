@@ -3,7 +3,7 @@
 # requests that CI checks, so none of this is edited by hand
 # (.github/dependabot.yml; docs/development.md).
 # Each image is named once, in a FROM line, which is what Dependabot reads.
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS frontend-build
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS frontend-build
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -13,7 +13,7 @@ RUN npm run build -- --base=/static/
 
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS python-base
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS python-base
 
 FROM python-base AS python-deps
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -52,7 +52,8 @@ RUN DJANGO_SECRET_KEY=build-only-not-a-runtime-secret \
     && chown -R appuser:appuser /var/lib/kukgrade \
     && chmod 700 /var/lib/kukgrade/import_uploads /var/lib/kukgrade/tls \
     && chmod 755 /app/entrypoint.sh
-# The database the image carries, from Debian's own PostgreSQL package. No
+# The database the image carries, from PostgreSQL's own package repository
+# (Debian 13 stops at 17), checked with the signing key Debian ships. No
 # cluster is made at install time: kukgrade/serve.py makes the database in
 # /var/lib/kukgrade/postgres on first start. Its major version is the one this
 # image is built with; changing it means dumping and restoring (docs/installation.md).
@@ -60,8 +61,14 @@ RUN set -e \
     && mkdir -p /etc/postgresql-common \
     && printf 'create_main_cluster = false\n' > /etc/postgresql-common/createcluster.conf \
     && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-17 \
-    && rm -rf /var/lib/apt/lists/* \
+    && apt-get install -y --no-install-recommends postgresql-common \
+    && . /etc/os-release \
+    && printf 'deb [signed-by=%s] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+         /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc "$VERSION_CODENAME" \
+         > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql-18 \
+    && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/pgdg.list \
     # Left out because the app never uses them: just-in-time compilation is
     # off (it pulls in LLVM), the server's Perl and the cluster-management
     # wrappers (the app makes its own cluster), locale source data (the
@@ -77,14 +84,14 @@ RUN set -e \
               /usr/share/i18n /usr/share/locale /usr/share/postgresql-common \
               /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
     && find /etc/ssl/certs -xtype l -delete \
-    && cd /usr/lib/postgresql/17/bin \
+    && cd /usr/lib/postgresql/18/bin \
     && rm -f pgbench pg_test_fsync pg_test_timing pg_waldump pg_walsummary \
              pg_rewind pg_receivewal pg_recvlogical pg_basebackup pg_combinebackup \
              pg_verifybackup pg_createsubscriber pg_upgrade oid2name vacuumlo \
              pg_archivecleanup pg_amcheck clusterdb reindexdb \
     && find /usr/bin -lname '*pg_wrapper' -delete \
     && for tool in psql pg_dump pg_dumpall pg_restore pg_isready createdb; do \
-         ln -s "/usr/lib/postgresql/17/bin/$tool" "/usr/local/bin/$tool"; \
+         ln -s "/usr/lib/postgresql/18/bin/$tool" "/usr/local/bin/$tool"; \
        done
 # Then remove what neither the app nor an emergency repair needs. Kept on
 # purpose: the shell, Python, manage.py and the openssl command (an operator's

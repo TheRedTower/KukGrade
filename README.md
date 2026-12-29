@@ -73,7 +73,7 @@ cp .env.example .env
 ```
 
 The compose file runs `latest`, the newest stable release (to stay on one release, name its
-tag instead, for example `ghcr.io/theredtower/kukgrade:0.5.2`). Then start it; the first run
+tag instead, for example `ghcr.io/theredtower/kukgrade:0.6.0`). Then start it; the first run
 pulls the image, which takes a minute or two:
 
 ```sh
@@ -156,7 +156,7 @@ flowchart LR
 
 ## Built with
 
-Python 3.14 · Django · Django REST Framework · PostgreSQL 17 · React 19 · TypeScript · Vite ·
+Python 3.14 · Django · Django REST Framework · PostgreSQL 18 · React 19 · TypeScript · Vite ·
 Docker. Fully typed and tested (pytest, Vitest, Ruff, mypy, ESLint, Stylelint, Prettier), with every API type
 generated from one OpenAPI schema.
 

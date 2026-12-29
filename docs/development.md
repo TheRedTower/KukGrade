@@ -17,7 +17,7 @@ a change, [CONTRIBUTING.md](../CONTRIBUTING.md).
 ## Run it locally
 
 ```sh
-# 1. PostgreSQL, bound to 127.0.0.1 only, data in .local/postgres/
+# 1. PostgreSQL, bound to 127.0.0.1 only, data in .local/postgres-18/
 docker compose up -d db
 
 # 2. Backend (http://localhost:8000)
@@ -466,8 +466,13 @@ CI. Merge one once its checks are green.
   22.12 the site already needs). Its key names the package alone: with a ranged key,
   npm 10 (the one CI runs) left svgo's own copy at 7. Unranged, it holds every copy at 8,
   a later major included, so run `npm explain css-what` whenever Astro moves: it shows
-  the range each tool asks for. Remove an override once the tools ask for the fixed
-  version themselves.
+  the range each tool asks for. `domutils` 3 to 4.1 (six advisories on deeply nested
+  documents) is the same case: the same `css-select` asks for `^3`, and the built page did
+  not change. Remove an override once the tools ask for the fixed version themselves.
+- An advisory with no fixed release is ignored by its ID, in `ci.yml` and the `Makefile`
+  alike, only when KukGrade cannot reach the fault. Today: GHSA-rr9w-vmjp-9cg9 in Pillow,
+  which ReportLab brings in (`ImageMath` division on a crafted image, which nothing here
+  does). Remove the ID once Pillow has a fix.
 - A package whose output is committed can fail CI until you add a follow-up commit to the
   Dependabot branch: `drf-spectacular` needs `schema.yml` regenerated,
   `openapi-typescript` needs `npm run generate:types`, `ruff` may need `ruff format`,

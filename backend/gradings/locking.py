@@ -13,7 +13,7 @@ against the instance a caller passed in: a view loaded that before the
 transaction began, and Django admin has already written its form onto it.
 
 A lock first taken inside a savepoint is released when that savepoint rolls
-back (PostgreSQL 17; one taken before it is kept). A bulk operation therefore
+back (PostgreSQL 18; one taken before it is kept). A bulk operation therefore
 takes every session and student lock it will need before its first row's
 savepoint, or one failed row would leave the rest of the batch unprotected.
 
